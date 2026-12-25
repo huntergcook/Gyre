@@ -19,8 +19,11 @@ Three.js loads from jsDelivr, so the first visit needs an internet connection. P
 ## What is simulated
 
 - **Motion:** six degrees of freedom per top at 24 kHz, 144 kHz in contact. Free spinning is solved exactly.
-- **Contact:** elastic flattening, blades that bend and ring, permanent dents, work hardening, burrs, flash heating and metal transfer. Cracks and chips are modelled but rare, as in real life.
-- **Arena:** dish, a rail that meshes tooth by tooth, flexible walls, a loose domed lid that can be knocked off, and a stadium that slides on the table.
+- **Loose parts:** blade, core, tip and plastic have real clearance, so they clatter against each other after a hit.
+- **Contact:** sharp stepped edges, elastic flattening, blades that bend and ring, permanent dents, work hardening, burrs, flash heating and metal transfer. Metals rarely crack or chip, as in real life.
+- **Materials:** 14 metals plus rust, ferrocerium, glass, ceramic, flint, diamond, ice, chocolate, acrylic and oak. Brittle ones shatter. Sparks depend on the pair.
+- **Damage:** tops stay worn between battles, with an inspector that goes to each mark.
+- **Arena:** bowls in five outlines, a rail that meshes tooth by tooth, flexible walls, a loose domed lid that can be knocked off, and a stadium that slides on the table.
 - **Lock:** a three-click ratchet between blade and core.
 - **Wear:** tops keep their dents, scratches, cracks and lost balance from battle to battle.
 - **Launch:** a hand pulling a rack or cord, with human scatter.

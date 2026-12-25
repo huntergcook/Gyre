@@ -17,7 +17,7 @@ export class Player {
       const u = o + HD + i * BF, v = p + HD + i * BF, y = this.bodies[i], s = y.s; for (let j = 0; j < 3; j++) { s[j] = F[u + j] + (F[v + j] - F[u + j]) * k; s[3 + j] = F[u + 3 + j]; }
       // blend the axis, then add the spin accumulated since the stored frame
       const sp = y.spin = F[u + 10], q = F.subarray(u + 6, u + 10), a = sp * dt / 2, cz = Math.cos(a), sz = Math.sin(a), w = q[0] * cz - q[3] * sz, x = q[1] * cz + q[2] * sz, yy = q[2] * cz - q[1] * sz, z = q[3] * cz + q[0] * sz, n = 1 / Math.hypot(w, x, yy, z);
-      s[Q] = w * n; s[Q + 1] = x * n; s[Q + 2] = yy * n; s[Q + 3] = z * n; s[19] = 2 * (x * z + w * yy) * n * n; s[20] = 2 * (yy * z - w * x) * n * n; s[21] = 1 - 2 * (x * x + yy * yy) * n * n; y.active = F[u + 11] > .5; y.slip = F[u + 12];
+      s[Q] = w * n; s[Q + 1] = x * n; s[Q + 2] = yy * n; s[Q + 3] = z * n; s[19] = 2 * (x * z + w * yy) * n * n; s[20] = 2 * (yy * z - w * x) * n * n; s[21] = 1 - 2 * (x * x + yy * yy) * n * n; y.active = F[u + 11] > .5; y.slip = F[u + 12]; const j = y.j ||= new Float64Array(6); for (let e = 0; e < 6; e++) j[e] = F[u + 13 + e] + (F[v + 13 + e] - F[u + 13 + e]) * k;      // where the core sits in its clearance
     }
   }
   stat(t) { const S = this.stats; if (!S.length) return null; let a = 0, b = S.length - 1; while (a < b) { const m = (a + b + 1) >> 1; if (S[m][0] <= t) a = m; else b = m - 1; } const c = S[a], w = SF * this.tops; let r = 0; for (let i = 0; i < c.length; i += w) if (c[i] <= t) r = i; return Array.from({ length: this.tops }, (_, i) => { const k = r + i * SF; return { t: c[k], spin: c[k + 1], tilt: c[k + 2], loss: [c[k + 3], c[k + 4], c[k + 5], c[k + 6]], lock: c[k + 7], hits: c[k + 8], alive: c[k + 9] > .5 }; }); }

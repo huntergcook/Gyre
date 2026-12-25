@@ -7,7 +7,7 @@
 // * Tip friction couples sliding and drilling (Contensou / Zhuravlev, first-order Pade).
 //   That is what makes a fast top skate and a flat tip drive itself round the bowl.
 import * as dm from './dmath.js';
-import { N } from './parts.js';
+import { N, TIPS } from './parts.js';
 import { solveModes } from './modes.js';
 export const RATE = 24000, DT = 1 / RATE;
 const TAU = Math.PI * 2, K8 = 8 / (3 * Math.PI);
@@ -95,6 +95,54 @@ function flexStep(m, dt) {                                  // kick, then exact 
   if (m.dt !== dt) { m.dt = dt; for (let k = 0; k < m.n; k++) { const a = m.w[k] * dt, e = dm.exp(-m.z * a); m.C[k * 3] = dm.cos(a) * e; m.C[k * 3 + 1] = dm.sin(a) * e; } } let E = 0;
   for (let k = 0; k < m.n; k++) { const w = m.w[k], c = m.C[k * 3], s = m.C[k * 3 + 1], v = m.v[k] + m.f[k] * dt, q = m.q[k]; m.q[k] = c * q + s * v / w; m.v[k] = c * v - s * w * q; m.f[k] = 0; E += m.v[k] * m.v[k] + w * w * m.q[k] * m.q[k]; } m.E = E / 2; if (E < 1e-10) { m.on = 0; m.q.fill(0); m.v.fill(0); m.E = 0; }
 }
+// ---- parts that are not glued together ----
+// The blade, the core under it, the tip in the core and the plastic on top are separate pieces with a few tenths of a millimetre of clearance.
+// A hit shoves the blade; everything else is left behind for an instant, then clatters back and forth across its gap until friction and the spin settle it.
+// Joint 0 (core in blade) has five freedoms: sideways, up and down, and rocking. It acts back on the hit, because a blade gives way before its core follows.
+// Joints 1 (tip in core) and 2 (plastic on blade) ride along. Clearances, bounce and stiffness are typical of moulded toys, not measured.
+export const LOOSE = { side: 0.16e-3, up: 0.20e-3, tip: 0.12e-3, trim: 0.14e-3 };
+function jointSet(d, k) {
+  if (!d.pieces || !(k > 0)) return null; const [p, q] = d.pieces, mb = p.m, mc = q.m, mt = (d.spec ? TIPS[d.spec.tip].m : 2.2) * 1e-3, tr = d.trimM || 0, L = 0.0085, mu = mb * mc / (mb + mc), Im = p.It * q.It / (p.It + q.It);
+  return { k, mb, mc, mt, tr, L, mu, Im, fb: mc / (mb + mc), ft: q.It / (p.It + q.It), wk: (p.Ia - p.It) / p.It, zb: p.zc - d.zc, zq: q.zc - d.zc, K0: 3.2e6, K1: 1.7e6, K2: 1.3e6, x: new Float64Array(5), v: new Float64Array(5), y: new Float64Array(3), u: new Float64Array(3), w: new Float64Array(3), o: new Float64Array(3), fB: new Float64Array(5), fC: new Float64Array(5), A: 0, B: 0, E: 0, hit: 0 };
+}
+// force on the blade (part 0) or on the core (part 1), turned into the top's own axes
+function jointPush(b, part, px, py, pz, fx, fy, fz) {
+  const j = b.jt, s = b.s, f = part ? j.fC : j.fB, X1 = fx * s[E1] + fy * s[E1 + 1] + fz * s[E1 + 2], Y1 = fx * s[E2] + fy * s[E2 + 1] + fz * s[E2 + 2], Z1 = fx * s[A] + fy * s[A + 1] + fz * s[A + 2];
+  const dx = px - s[X], dy = py - s[X + 1], dz = pz - s[X + 2], x = dx * s[E1] + dy * s[E1 + 1] + dz * s[E1 + 2], y = dx * s[E2] + dy * s[E2 + 1] + dz * s[E2 + 2], z = dx * s[A] + dy * s[A + 1] + dz * s[A + 2] - (part ? j.zq : j.zb);
+  f[0] += X1; f[1] += Y1; f[2] += Z1; f[3] += y * Z1 - z * Y1; f[4] += z * X1 - x * Z1;
+}
+function jointAt(b, px, py, pz, g) {                          // how far, and how fast, the blade has moved ahead of the top as a whole, at a point on its rim
+  const j = b.jt, s = b.s, dx = px - s[X], dy = py - s[X + 1], dz = pz - s[X + 2], x = dx * s[E1] + dy * s[E1 + 1] + dz * s[E1 + 2], y = dx * s[E2] + dy * s[E2 + 1] + dz * s[E2 + 2], q = j.x, v = j.v, m = -j.fb, t = -j.ft;
+  const a = m * q[0], c1 = m * q[1], e = m * q[2] + t * (q[3] * y - q[4] * x), a2 = m * v[0], c2 = m * v[1], e2 = m * v[2] + t * (v[3] * y - v[4] * x); for (let k = 0; k < 3; k++) { g[k] += a * s[E1 + k] + c1 * s[E2 + k] + e * s[A + k]; g[3 + k] += a2 * s[E1 + k] + c2 * s[E2 + k] + e2 * s[A + k]; }
+}
+const jf = new Float64Array(3);
+// a small piece (state x, v) in a cup `gap` wide and `gap` high: pushed by a, held by a stiff wall that gives back part of the speed
+function cup(x, v, ax, ay, az, W, gap, K, m, zt, mu, h, pre) {
+  const q = Math.sqrt(x[0] * x[0] + x[1] * x[1]) + 1e-12, nx = x[0] / q, ny = x[1] / q, vr = v[0] * nx + v[1] * ny, vt = v[1] * nx - v[0] * ny, c0 = 2 * zt * Math.sqrt(K * m); let f = 0, ft = 0, fz = 0;
+  if (q > gap) { f = K * (q - gap) + c0 * vr; if (f < 0) f = 0; ft = Math.min(mu * f, 0.3 * m * Math.abs(vt) / h) * (vt > 0 ? 1 : -1); } if (x[2] > gap) fz = Math.max(0, K * (x[2] - gap) + c0 * v[2]); else if (x[2] < 0) fz = Math.min(0, K * x[2] + c0 * v[2]);
+  jf[0] = -f * nx + ft * ny; jf[1] = -f * ny - ft * nx; jf[2] = -fz;
+  v[0] += (ax + jf[0] / m + W * W * x[0] + 2 * W * v[1]) * h; v[1] += (ay + jf[1] / m + W * W * x[1] - 2 * W * v[0]) * h; v[2] += (az + jf[2] / m - pre / m) * h; for (let k = 0; k < 3; k++) x[k] += v[k] * h; return f + Math.abs(fz);
+}
+function jointStep(b, dt) {
+  const j = b.jt, W = b.spin, n = dt > 2e-5 ? 6 : 1, h = dt / n, x = j.x, v = j.v, B = j.fB, C = j.fC, gs = LOOSE.side * j.k, gu = LOOSE.up * j.k, c0 = 2 * j.z * Math.sqrt(j.K0 * j.mu); let sa = 0, sb = 0;
+  const a0 = C[0] / j.mc - B[0] / j.mb, a1 = C[1] / j.mc - B[1] / j.mb, a2 = C[2] / j.mc - B[2] / j.mb, It = b.def.pieces[0].It, Iq = b.def.pieces[1].It, a3 = C[3] / Iq - B[3] / It, a4 = C[4] / Iq - B[4] / It;
+  for (let k = 0; k < n; k++) {
+    const q = Math.sqrt(x[0] * x[0] + x[1] * x[1]) + 1e-12, nx = x[0] / q, ny = x[1] / q, vr = v[0] * nx + v[1] * ny, vt = v[1] * nx - v[0] * ny; let f = 0, ft = 0;
+    if (q > gs) { f = j.K0 * (q - gs) + c0 * vr; if (f < 0) f = 0; ft = Math.min(j.fr * f, 0.3 * j.mu * Math.abs(vt) / h) * (vt > 0 ? 1 : -1); }
+    // rocking: the seat is a ring of radius L with a floor and a ceiling; whichever side reaches first carries the load
+    const th = Math.sqrt(x[3] * x[3] + x[4] * x[4]) + 1e-12, px = x[3] / th, py = x[4] / th, vh = v[3] * px + v[4] * py, up = x[2] + th * j.L - gu, dn = th * j.L - x[2]; let f1 = 0, f2 = 0;
+    if (up > 0) f1 = Math.max(0, 0.6 * (j.K0 * up + c0 * (v[2] + vh * j.L))); if (dn > 0) f2 = Math.max(0, 0.6 * (j.K0 * dn + c0 * (vh * j.L - v[2])));
+    const fx = -f * nx + ft * ny, fy = -f * ny - ft * nx, fz = f2 - f1, M = -(f1 + f2) * j.L; sa += f + f1 + f2;
+    v[0] += (a0 + fx / j.mu + W * W * x[0] + 2 * W * v[1]) * h; v[1] += (a1 + fy / j.mu + W * W * x[1] - 2 * W * v[0]) * h; v[2] += (a2 + (fz + j.pre) / j.mu) * h;      // pre: the lock's spring holds the core up against the blade
+    v[3] += (a3 + M * px / j.Im - W * W * j.wk * x[3]) * h; v[4] += (a4 + M * py / j.Im - W * W * j.wk * x[4]) * h; for (let i = 0; i < 5; i++) x[i] += v[i] * h;
+    // what the tip and the plastic feel: the piece that carries them being jerked about
+    const mc = j.mc - j.mt; sb += cup(j.y, j.u, C[0] / j.mt - fx / mc, C[1] / j.mt - fy / mc, C[2] / j.mt - fz / mc, W, LOOSE.tip * j.k, j.K1, j.mt * mc / j.mc, j.z2, j.fr, h, 0);
+    if (j.tr) { const mr = j.tr * (j.mb - j.tr) / j.mb; sb += cup(j.w, j.o, -(B[0] - fx) / j.mb, -(B[1] - fy) / j.mb, -(B[2] - fz) / j.mb, W, LOOSE.trim * j.k, j.K2, mr, j.z2, j.fr, h, 0.15); }
+  }
+  B.fill(0); C.fill(0); j.A += sa / n; j.B += sb / n;
+}
+const jointE = b => { const j = b.jt, x = j.x, v = j.v, q = Math.max(0, Math.sqrt(x[0] * x[0] + x[1] * x[1]) - LOOSE.side * j.k), t = Math.sqrt(x[3] * x[3] + x[4] * x[4]) * j.L, up = Math.max(0, x[2] + t - LOOSE.up * j.k), dn = Math.max(0, t - x[2]); return 0.5 * (j.mu * (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) + j.Im * (v[3] * v[3] + v[4] * v[4]) + j.K0 * (q * q + 0.6 * (up * up + dn * dn))); };
+export { jointE };
 export const hot = (m, v) => m > 0.14 ? 0.14 + (m - 0.14) / (1 + v * 0.2) : m;
 const p15 = x => x * Math.sqrt(x);
 let UID = 0;
@@ -104,7 +152,8 @@ export const FILMS = { clean: [1, 0], dusty: [.78, .25], damp: [1.18, .10], oile
 export const FILM_NAMES = { clean: 'Clean', dusty: 'Dusty', damp: 'Humid and tacky', oiled: 'Oily' };
 export const MODEL = {
   ks: 3e6,      // N/m, stiffness of one blade on its plastic core
-  loss: 0.81,   // restitution of that mounting alone. What the blades lose to ringing is worked out separately (flex)
+  loss: 0.88,   // restitution of that mounting alone. What the blades lose to ringing is worked out separately (flex)
+  play: 1,      // how loosely the parts fit: 0 is glued, 1 is a new toy, 2 to 3 is well used
   flex: 1,      // blades bend and ring under the hit. 0 makes them rigid
   seat: 0.08,   // rad, lean at which a flat tip's load has walked out to its edge. Fitted to filmed attacker speeds
   grip: 1,      // tip friction multiplier
@@ -128,7 +177,7 @@ export function contactModel(m1, m2, o = MODEL) {
   const y1 = syd(m1), y2 = syd(m2), py = 2.8e6 * Math.min(y1, y2), Cs = 2 / o.ks, Cp = 1 / (2 * Math.PI * Rc * py);
   const Fr = 600, d = dm.pow(Fr / (4 / 3 * Es * Math.sqrt(Rc)), 2 / 3), Ch = Math.min(d, 0.0006) / Fr;   // Hertz, linearised at 600 N
   const kel = 1 / (Cs + Ch), Ct = Cs + Cp + Ch, el = Math.min(m1.loss || 1, m2.loss || 1), e = Math.max(0.05, o.loss * el * Math.sqrt(1 - Cp / Ct));
-  return { k: 1 / Ct, kel, kp: 1 / Cp, zm: zeta(o.loss * el), soft: y1 === y2 ? 0 : y1 < y2 ? 1 : 2, pc: Math.min(py, Es / 10), eff: Math.sqrt(m1.k * m1.rho * m1.cp) + Math.sqrt(m2.k * m2.rho * m2.cp), dT: Math.min(m1.Tm, m2.Tm) - 293, al: Math.max(m1.k / (m1.rho * m1.cp), m2.k / (m2.rho * m2.cp)), e, Cp, Cs, Ch, py, dent: F => F * Cp };
+  return { k: 1 / Ct, kel, kp: 1 / Cp, zm: zeta(o.loss * el), soft: y1 === y2 ? 0 : y1 < y2 ? 1 : 2, pc: Math.min(py, Es / 10), eff: Math.sqrt(m1.k * m1.rho * m1.cp) + Math.sqrt(m2.k * m2.rho * m2.cp), dT: Math.max(15, Math.min(m1.Tm, m2.Tm) - 293), al: Math.max(m1.k / (m1.rho * m1.cp), m2.k / (m2.rho * m2.cp)), e, Cp, Cs, Ch, py, dent: F => F * Cp };
 }
 // Damping ratio that yields restitution e for a spring-dashpot that cannot pull (Schwager & Poschel 2007)
 export function zeta(e) {
@@ -141,7 +190,7 @@ export class Sim {
     this.spinFloor = opt.floorRpm != null ? opt.floorRpm * TAU / 60 : (arena.floorW || 0);
     this.t = 0; this.n = 0; this.events = []; this.over = null; this.floorAng = 0;
     this.tops = defs.length; this.bodies = defs.map((d, i) => makeBody(d, i)); this.pairs = {};
-    this.rand = rng(opt.seed || 1); this.av = new Float64Array(this.tops + 2);              // sound channels: force on each top, on the walls, on the floor
+    this.rand = rng(opt.seed || 1); this.av = new Float64Array(this.tops * 3 + 2);              // sound channels: force on each top, on the walls, on the floor
     this.burstsOn = opt.bursts !== false;
     this.model = { ...MODEL, ...(opt.model || {}) }; this.laws = new Map(); this.fid = opt.fid || 1; this.fine = opt.fine || 2; this.record = !!opt.record; this.airK = opt.air || 1; this.film = FILMS[opt.film] || FILMS.clean; this.pol = new Float32Array(48).fill(opt.polish || 0); this.wallModes(); this.seat2 = this.model.seat * this.model.seat; this.ls = arena.lid ? { z: 0, a: 0, b: 0, vz: 0, va: 0, vb: 0, F: 0, A: 0, B: 0, on: 0, clip: [1, 1, 1, 1], off: false } : null; this.su = [0, 0, 0, 0, 0, 0];      // stadium: position, velocity, anchor of its feet
     const fl0 = opt.flaws ?? 1; this.bodies.forEach((b, i) => this.asBuilt(b, fl0, opt.worn && opt.worn[i])); for (const d of defs) for (const q of [d, ...(d.pieces || [])]) q.uid = q.uid || ++UID;
@@ -153,11 +202,12 @@ export class Sim {
       for (let q = 1; q <= 5; q++) { const a = 3e-5 * k * g() / q, ph = r() * TAU; for (let i = 0; i < N; i++) C.R[i] += a * dm.cos(q * i * TAU / N + ph); } for (let i = 0; i < N; i++) slope(C, i);
       d.cx += 1.8e-5 * k * g(); d.cy += 1.8e-5 * k * g();
     }
-    const a0 = d.met ? (d.base === d.met && d.met.Tm === 654 ? 1.5e-4 : d.met.Kc < 15 ? 3e-5 : 5e-5) : 5e-5; b.cr = Float64Array.from({ length: n }, () => a0 * dm.exp(0.6 * g()) * Math.max(0.2, k)); b.R0 = C.R.slice(); b.Rm = Math.max(...C.R) + 1e-5;
+    const a0 = d.met && d.met.ft ? dm.ip(d.met.Kc / (1.12 * d.met.ft), 2) / Math.PI : d.met ? (d.base === d.met && d.met.Tm === 654 ? 1.5e-4 : d.met.Kc < 15 ? 3e-5 : 5e-5) : 5e-5; b.cr = Float64Array.from({ length: n }, () => a0 * dm.exp(0.6 * g()) * Math.max(0.2, k)); b.R0 = C.R.slice(); b.Rm = Math.max(...C.R) + 1e-5;
     if (d.ringM && this.model.flex > 0 && sp) b.md = flexSet(d);
+    b.fit = (w && w.fit) || 1; if (d.ringM && sp && this.model.play > 0) { b.jt = jointSet(d, this.model.play * b.fit); if (b.jt) Object.assign(b.jt, { z: zeta(this.model.jointE ?? 0.70), z2: zeta(this.model.jointE ?? 0.76), fr: this.model.jointE === 1 ? 0 : 0.25, pre: this.model.jointE === 1 ? 0 : 1.5 }); }
     if (w) { for (let i = 0; i < N; i++) { C.R[i] += (w.dR[i] || 0) * 1e-6; b.hard[i] = w.hard[i] || 0; } for (let i = 0; i < N; i++) slope(C, i); b.Rm = Math.max(...C.R) + 1e-5; w.cr.forEach((v, i) => { if (i < n) b.cr[i] = v; }); b.tipV = w.tipV || 0; b.dentMax = w.max || 0; b.snaps = w.snaps || 0; b.chips = w.chips || 0; b.chipM = w.chipM || 0; for (const q of w.shed || []) this.lose(b, ...q, true); }
   }
-  wornState(b) { return { dR: Array.from(b.c.R, (v, i) => Math.round((v - b.R0[i]) * 1e6)), hard: Array.from(b.hard, v => Math.round(v)), cr: Array.from(b.cr), tipV: b.tipV, shed: b.shed, max: b.dentMax, snaps: b.snaps, chips: b.chips, chipM: b.chipM }; }
+  wornState(b) { return b.broke ? null : { fit: +Math.min(1.7, (b.fit || 1) + 0.0012 * Math.min(40, b.hits)).toFixed(4), dR: Array.from(b.c.R, (v, i) => Math.round((v - b.R0[i]) * 1e6)), hard: Array.from(b.hard, v => Math.round(v)), cr: Array.from(b.cr), tipV: b.tipV, shed: b.shed, max: b.dentMax, snaps: b.snaps, chips: b.chips, chipM: b.chipM }; }
   // Remove mass dm at polar position (r, th) on the blade: mass, inertia and centre of mass all move, so a damaged top runs out of balance.
   lose(b, dmass, r, th, quiet) {
     const d = b.def, s = b.s, m1 = d.m - dmass, gx = r * dm.cos(th), gy = r * dm.sin(th), zb = (d.zlo + d.zhi) / 2, nx = (d.m * d.cx - dmass * gx) / m1, ny = (d.m * d.cy - dmass * gy) / m1, nz = (d.m * d.zc - dmass * zb) / m1;
@@ -242,6 +292,7 @@ export class Sim {
       // rolling resistance, matters only at the very end
       const wa = s[W] * nx + s[W + 1] * ny + s[W + 2] * nz, qx = s[W] - wa * nx, qy = s[W + 1] - wa * ny, qz = s[W + 2] - wa * nz, rr = -Fn * 6e-5 / (Math.sqrt(qx * qx + qy * qy + qz * qz) + 1);
       s[T] += rr * qx; s[T + 1] += rr * qy; s[T + 2] += rr * qz;
+      if (b.jt) jointPush(b, i < nT || i === nT ? 1 : 0, px, py, pz, Fn * nx - cf * vx, Fn * ny - cf * vy, Fn * nz - cf * vz);
       load += Fn; this.av[this.tops + 1] += Fn; if (i >= nT) this.av[b.owner] += Fn;
       if (i < nT) { b.tipP[0] = px; b.tipP[1] = py; b.tipP[2] = pz; b.tipP[3] = vt; }
       else if (vt > 0.8 && Fn > 0.6) { b.scr = (b.scr || 0) + Fn * vt * this.dt; b.sx = px; b.sy = py; b.sz = pz; b.svx = vx; b.svy = vy; }
@@ -256,7 +307,9 @@ export class Sim {
   }
   rail(b) {
     const s = b.s, r = this.arena.rail, d = b.def, h = 0.003 - d.zc, px = s[X] + s[A] * h, py = s[X + 1] + s[A + 1] * h, pz = s[X + 2] + s[A + 2] * h;
-    if (r.guides.length) { this.arena.floor(px, py, fl); if (pz - fl[0] < r.h + 0.003) for (let k = 0; k < 2; k++) { const g = r.guides[k], ux = g[2] - g[0], uy = g[3] - g[1]; let t = ((px - g[0]) * ux + (py - g[1]) * uy) / (ux * ux + uy * uy); t = t < 0 ? 0 : t > 1 ? 1 : t; const cx = g[0] + ux * t, cy = g[1] + uy * t, nx = px - cx, ny = py - cy, l = Math.sqrt(nx * nx + ny * ny) + 1e-9, dp = d.gear + 0.001 - l; if (dp > 0 && dp < 0.006) this.solid(b, cx, cy, pz, nx / l, ny / l, 0, Math.min(dp, 0.003), 0.1, 0.4, 'g' + b.id + k); } }
+    if (r.guides.length) { this.arena.floor(px, py, fl); if (pz - fl[0] < r.h + 0.003) { let bd = 0, bx = 0, by = 0, bnx = 0, bny = 0, bk = 0;       // low plain ridges: only the nearest one pushes
+      for (const g of r.guides) { const ux = g[2] - g[0], uy = g[3] - g[1]; let t = ((px - g[0]) * ux + (py - g[1]) * uy) / (ux * ux + uy * uy); t = t < 0 ? 0 : t > 1 ? 1 : t; const cx = g[0] + ux * t, cy = g[1] + uy * t, nx = px - cx, ny = py - cy, l = Math.sqrt(nx * nx + ny * ny) + 1e-9, dp = d.gear + 0.001 - l; if (dp > bd && dp < 0.006) { bd = dp; bx = cx; by = cy; bnx = nx / l; bny = ny / l; bk = g[4]; } }
+      if (bd > 0) this.solid(b, bx, by, pz, bnx, bny, 0, Math.min(bd, 0.003), 0.1, 0.4, 'g' + b.id + bk); } }
     this.arena.rho(px, py, rh); const g0 = 1 / (rh[3] + 1e-12), ex = rh[1] * g0, ey = rh[2] * g0, dep = d.gear - (r.R - rh[0]) * g0; b.onRail *= 0.9995;
     if (dep <= 0) { b.railArm = true; return; } if (dep > 0.003) b.railArm = false; if (!b.railArm) return;   // tip centre has jumped the rail
     this.arena.floor(px, py, fl); if (pz - fl[0] > r.h + 0.003) return;
@@ -268,7 +321,7 @@ export class Sim {
     // The push comes from one stored-energy function of depth and phase, so meshing, skipping and being thrown off all follow from it.
     b.rph = (b.rph || 0) + vt / PITCH * this.dt; b.rph -= Math.floor(b.rph); const h2 = 0.5 * TOOTH, c0 = dm.cos(TAU * b.rph), ov = dep - h2 * (1 + c0); if (ov <= 0) return;
     const sl = h2 * TAU / PITCH * dm.sin(TAU * b.rph), Fn = Math.min(400, Math.max(0, 6e4 * this.model.rail * ov + 25 * (vn + sl * vt))); let ft = -Fn * sl - 0.15 * Fn * vt / (Math.abs(vt) + 0.05);
-    b.loss[3] -= this.dt * this.push(b, qx, qy, pz, -Fn * ex + ft * tx, -Fn * ey + ft * ty, 0);
+    b.loss[3] -= this.dt * this.push(b, qx, qy, pz, -Fn * ex + ft * tx, -Fn * ey + ft * ty, 0); if (b.jt) jointPush(b, 1, qx, qy, pz, -Fn * ex + ft * tx, -Fn * ey + ft * ty, 0);
     { const q = Fn + Math.abs(ft); this.av[this.tops] += q; this.av[b.owner] += 0.4 * q; }
     if (Fn > 0.2) { b.onRail = 1; b.railT += this.dt; b.railP = Math.abs(ft * vt); b.rx = qx; b.ry = qy; b.rz = pz; }
   }
@@ -295,7 +348,7 @@ export class Sim {
     let Fn = k * dep - 2 * z * Math.sqrt(k * d.m) * vn; if (Fn <= 0) Fn = 0; if (Fn > 4000) Fn = 4000;
     vx -= vn * nx; vy -= vn * ny; vz -= vn * nz; const vt = Math.sqrt(vx * vx + vy * vy + vz * vz) + 1e-9;
     const mt = 1 / (b.im + (rx * rx + ry * ry) * b.iIa), m2 = hot(Math.sqrt(mu * d.mu * (d.rubber ? 1.6 : 1)), vt) * this.muK, Ft = Math.min(m2 * Fn, 0.4 * mt * vt / this.dt) / vt;
-    b.loss[3] -= this.dt * this.push(b, px, py, pz, Fn * nx - Ft * vx, Fn * ny - Ft * vy, Fn * nz - Ft * vz); b.bladeT += c[15];
+    b.loss[3] -= this.dt * this.push(b, px, py, pz, Fn * nx - Ft * vx, Fn * ny - Ft * vy, Fn * nz - Ft * vz); b.bladeT += c[15]; if (b.jt) jointPush(b, 0, px, py, pz, Fn * nx - Ft * vx, Fn * ny - Ft * vy, Fn * nz - Ft * vz);
     this.touch(key, b, null, px, py, pz, nx, ny, nz, Fn, Ft * vt * vt, vx, vy, vz, vn); this.wallF += Fn; this.av[b.owner] += Fn; this.av[this.tops] += Fn;
   }
   // The lid: undersides of the dome from inside, its top from outside, and the lip of the opening. rho is the outline coordinate, so it fits any arena shape.
@@ -406,16 +459,17 @@ export class Sim {
     if (dx * dx + dy * dy + dz * dz > rr * rr) return;
     for (let i = 0; i < 8; i++) c[i] = 0;
     this.probe(a, b, 1); this.probe(b, a, -1);            // normal points from b to a
-    if (c[0] === 0) return; const fa = a.md, fb = b.md; if (fa) flexAt(a, ci[0], ga); if (fb) flexAt(b, ci[1], gb);
+    if (c[0] === 0) return; const fa = a.md, fb = b.md; if (fa) flexAt(a, ci[0], ga); if (fb) flexAt(b, ci[1], gb); const ja = a.jt, jb = b.jt;
     const iw = 1 / c[0], px = c[1] * iw, py = c[2] * iw, pz = c[3] * iw; let nl = Math.sqrt(c[4] * c[4] + c[5] * c[5] + c[6] * c[6]); if (nl < 1e-12) return;
     const nx = c[4] / nl, ny = c[5] / nl, nz = c[6] / nl, dep0 = Math.min(c[7], 0.004); if (!this.entering(a.id * 16 + b.id, dep0)) return;
-    // the blades have bent out of each other's way a little
-    const dep = Math.max(0, dep0 - (fa ? ga[0] * nx + ga[1] * ny + ga[2] * nz : 0) + (fb ? gb[0] * nx + gb[1] * ny + gb[2] * nz : 0));
+    if (ja) { if (!fa) ga.fill(0); jointAt(a, px, py, pz, ga); } if (jb) { if (!fb) gb.fill(0); jointAt(b, px, py, pz, gb); }
+    // the blades have bent, and shifted on their cores, out of each other's way a little
+    const dep = Math.max(0, dep0 - (fa || ja ? ga[0] * nx + ga[1] * ny + ga[2] * nz : 0) + (fb || jb ? gb[0] * nx + gb[1] * ny + gb[2] * nz : 0));
     const ax = px - s[X], ay = py - s[X + 1], az = pz - s[X + 2], bx = px - q[X], by = py - q[X + 1], bz = pz - q[X + 2];
     let vx = s[V] + s[W + 1] * az - s[W + 2] * ay - (q[V] + q[W + 1] * bz - q[W + 2] * by);
     let vy = s[V + 1] + s[W + 2] * ax - s[W] * az - (q[V + 1] + q[W + 2] * bx - q[W] * bz);
     let vz = s[V + 2] + s[W] * ay - s[W + 1] * ax - (q[V + 2] + q[W] * by - q[W + 1] * bx);
-    if (fa) { vx += ga[3]; vy += ga[4]; vz += ga[5]; } if (fb) { vx -= gb[3]; vy -= gb[4]; vz -= gb[5]; }
+    if (fa || ja) { vx += ga[3]; vy += ga[4]; vz += ga[5]; } if (fb || jb) { vx -= gb[3]; vy -= gb[4]; vz -= gb[5]; }
     const vn = vx * nx + vy * ny + vz * nz;
     // effective masses along the normal and the tangent, including rotation about each axis
     const an = ax * ny - ay * nx, bn = bx * ny - by * nx, at = ax * nx + ay * ny, bt = bx * nx + by * ny;
@@ -440,7 +494,7 @@ export class Sim {
       const tl = Math.abs((s[A] - q[A]) * nx + (s[A + 1] - q[A + 1]) * ny + (s[A + 2] - q[A + 2]) * nz) + 1e-4, th = Math.min(a.def.zhi - a.def.zlo, b.def.zhi - b.def.zlo); t.h = Math.min(th, (t.dp + Fn * M.Ch) / tl) / 2 + 0.0002;
     }
     const fx = Fn * nx - Ft * vx, fy = Fn * ny - Ft * vy, fz = Fn * nz - Ft * vz;
-    if (fa) flexPush(a, fx, fy, fz); if (fb) flexPush(b, -fx, -fy, -fz);
+    if (fa) flexPush(a, fx, fy, fz); if (fb) flexPush(b, -fx, -fy, -fz); if (ja) jointPush(a, 0, px, py, pz, fx, fy, fz); if (jb) jointPush(b, 0, px, py, pz, -fx, -fy, -fz);
     const wa = this.push(a, px, py, pz, fx, fy, fz) * this.dt; a.bladeT += c[15];
     const wb = this.push(b, px, py, pz, -fx, -fy, -fz) * this.dt; b.bladeT += c[15];
     a.loss[2] -= wa; b.loss[2] -= wb; a.dealt -= wb; b.dealt -= wa;
@@ -471,6 +525,7 @@ export class Sim {
     const d = b.def, m = d.base; if (!b.cr || !d.ringM || b.piece != null && !b.cr) return; const n = d.lobes, sp = d.spec ? d.spec.spin : 1; let u = where; if (sp < 0) u = 1 - u; const k = Math.floor((u - Math.floor(u)) * n) % n, a = b.cr[k]; if (a < 0) return;
     const w = d.wNotch, sig = 6 * 0.24 * t.peak * d.Rm / (d.thick * w * w) * 1e-6, K = 1.12 * sig * Math.sqrt(Math.PI * a) / p15(Math.max(0.08, 1 - a / w)); const x = K * 205 / m.E; b.cr[k] = a + Math.min(0.2 * w, 6.9e-12 * Math.max(0, x * x * x - 15.6)); b.Kmax = Math.max(b.Kmax || 0, K / m.Kc);
     if (K < m.Kc) { if (b.cr[k] > 5e-4 && a <= 5e-4) this.events.push({ type: 'crack', t: this.t, a: b.id, p: t.p, ia: where, L: b.cr[k] }); return; }
+    if (d.met.brittle) { this.shatter(b, t, where); return; }
     // the lobe goes, root to tip
     b.cr[k] = -1; const C = b.c, rb = d.rin + w * 0.45, i0 = Math.round(k / n * N), i1 = Math.round((k + 1) / n * N); let ms = 0, gx = 0, gy = 0; const den = d.met.rho * (d.spec?.blade?.fill ?? 0.78) * d.thick, da = TAU / N;
     for (let i = i0; i < i1; i++) { const j = sp > 0 ? i % N : (2 * N - i) % N, e = Math.min(1, Math.min(i - i0, i1 - i) / 9), tgt = C.R[j] + (Math.min(C.R[j], rb * (1 + 0.03 * dm.sin(i * 1.7))) - C.R[j]) * e, q = 0.5 * (C.R[j] * C.R[j] - tgt * tgt) * da * den, rr = (C.R[j] + tgt) / 2; ms += q; gx += q * rr * C.cs[j]; gy += q * rr * C.si[j]; C.R[j] = tgt; b.hard[j] = 0; }
@@ -481,6 +536,7 @@ export class Sim {
     const m = b.def.mat, h = Math.max(t.h, 5e-4), rp = dm.ip(m.Kc / m.sy, 2) / (2 * Math.PI); if (!(t.h > 0) || m !== b.def.met || m.Kc > 15 || rp > h || t.peak < 9.3e6 * m.Kc * h * Math.sqrt(h)) return;
     const C = b.c, i0 = Math.round(where * N), da = b.def.Rm * TAU / N, w = Math.min(30, 2.5 * h / da), th = b.def.zhi - b.def.zlo, dep = 0.7 * h * Math.min(1, 3 * h / th), W = Math.ceil(w), ms = 2 * h * h * h * m.rho;
     for (let q = -W; q <= W; q++) { const j = (i0 + q + 2 * N) % N, k = Math.max(0, 1 - q * q / (w * w)) * dep; C.R[j] = Math.max(b.def.c.R[j] - 0.003, C.R[j] - k); b.hard[j] = 0; b.dent += k / N; } for (let q = -W - 1; q <= W + 1; q++) slope(C, (i0 + q + 2 * N) % N);
+    if (m.brittle && b.cr) for (let k = 0; k < b.cr.length; k++) if (k === Math.floor((b.def.spec.spin < 0 ? 1 - where : where) * b.cr.length) % b.cr.length && b.cr[k] >= 0) b.cr[k] = Math.max(b.cr[k], 0.35 * h);      // the root of a chip is a ready-made crack
     b.chipM += ms; b.chips++; this.lose(b, ms, C.R[(i0 + N) % N], where * TAU); this.events.push({ type: 'chip', t: this.t, a: b.id, p: t.p, v: t.v, n: t.nrm, m: ms, h, ia: where });
   }
   touch(key, a, b, px, py, pz, nx, ny, nz, Fn, pow, vx, vy, vz, vn) {
@@ -553,7 +609,7 @@ export class Sim {
     for (let i = 0; i < B.length; i++) if (B[i].active) for (let j = i + 1; j < B.length; j++) if (B[j].active) this.pair(B[i], B[j]);
     for (let i = 0; i < B.length; i++) {
       const b = B[i]; if (!b.active) continue; const s = b.s, d = b.def, im = b.im * dt;
-      if (b.md && b.md.on) flexStep(b.md, dt);
+      if (b.md && b.md.on) flexStep(b.md, dt); if (b.jt) { jointStep(b, dt); if (i < this.tops) { this.av[this.tops + 2 + i] += b.jt.A; this.av[this.tops * 2 + 2 + i] += b.jt.B; } b.jt.A = b.jt.B = 0; }
       // air: rotating disc, laminar skin friction plus form drag from the lobes
       const sp = b.spin, as = Math.abs(sp), R = d.Rm;
       if (as > 1) { const Re = as * R * R / AIR_NU, sq = Math.sqrt(Re), G = d.G || 0.5,
@@ -566,10 +622,10 @@ export class Sim {
         // The lock is a ratchet with three clicks. Each click is a ramp: the holding torque climbs to its peak, then the tooth drops into the next notch.
         // Short of the peak it springs back, giving up some of the energy to friction, so only a hard enough twist counts.
         // The core hangs on the blade through a sprung joint with a little play, so a hit makes it rattle at about 1.2 kHz; only torque that gets through can work the lock loose
-        const K = d.Il * 5.6e7, x = b.tw - b.slip; let e = x > PLAY ? x - PLAY : x < -PLAY ? x + PLAY : 0, Tq = e ? K * e + d.Il * 1500 * b.tww : 0; const u = b.slip / CLICK, T0 = d.lock * this.lockK, up = T0 * (0.45 + 0.55 * u), dn = 0.35 * T0 * u;
+        const pl = PLAY * Math.max(0.3, this.model.play * b.fit), K = d.Il * 5.6e7, x = b.tw - b.slip; let e = x > pl ? x - pl : x < -pl ? x + pl : 0, Tq = e ? K * e + d.Il * 1500 * b.tww : 0; const u = b.slip / CLICK, T0 = d.lock * this.lockK, up = T0 * (0.45 + 0.55 * u), dn = 0.35 * T0 * u;
         if (Tq > up) { b.slip += (Tq - up) / (K + 0.55 * T0 / CLICK); Tq = up; if (b.slip >= CLICK) { b.tw -= CLICK; b.slip = 0; b.clicks++; b.lockPhi = b.clicks / 3; this.events.push({ type: 'click', t: this.t, a: b.id, n: b.clicks }); this.av[b.owner] += 260; if (b.clicks >= 3) { this.burst(b); continue; } } }
         else if (b.slip > 0 && Tq < dn) { b.slip = Math.max(0, b.slip - (dn - Tq) / K); if (Tq > 0 || b.slip > 0) Tq = Math.max(Tq, 0); }
-        b.tww += (tr - Tq) / d.Il * dt; b.tw += b.tww * dt; if (e) this.av[b.owner] += Math.min(60, Math.abs(Tq) * 130);
+        b.tww += (tr - Tq) / d.Il * dt; b.tw += b.tww * dt; if (e) { const q = this.model.play > 0 ? this.tops + 2 + b.owner : b.owner; this.av[q] += Math.min(120, Math.abs(Tq) * 118); }
       }
       s[V] += s[F] * im; s[V + 1] += s[F + 1] * im; s[V + 2] += s[F + 2] * im;
       s[L] += s[T] * dt; s[L + 1] += s[T + 1] * dt; s[L + 2] += s[T + 2] * dt;
@@ -585,8 +641,13 @@ export class Sim {
       frame(s); omega(b); b.spin = (s[L] * s[A] + s[L + 1] * s[A + 1] + s[L + 2] * s[A + 2]) * b.iIa;
     }
   }
-  burst(b) {
-    const s = b.s, d = b.def; b.active = false; this.kill(b, 'Burst');
+  // A brittle blade has nothing to stop a crack, so it goes to pieces at once. Each piece leaves at the speed that part of the rim was moving.
+  // The pieces are drawn, not simulated as bodies; the core drops free and carries on.
+  shatter(b, t, where) {
+    const s = b.s, w = [s[W], s[W + 1], s[W + 2]]; b.broke = true; this.events.push({ type: 'shatter', t: this.t, a: b.id, p: [s[X], s[X + 1], s[X + 2]], v: [s[V], s[V + 1], s[V + 2]], w, ax: [s[A], s[A + 1], s[A + 2]], at: t.p, ia: where }); this.burst(b, 'Shattered');
+  }
+  burst(b, how = 'Burst') {
+    const s = b.s, d = b.def; b.active = false; this.kill(b, how);
     d.pieces.forEach((pd, k) => {
       const p = makeBody(pd, this.bodies.length), o = p.s; p.owner = b.id; p.alive = false; if (!k) { p.cr = b.cr; p.warm = b.warm; } p.R0 = b.R0; p.piece = k; p.born = this.n; if (!k) { p.c = b.c; p.hard = b.hard; p.Rm = b.Rm; }
       for (let i = Q; i < W + 3; i++) o[i] = s[i];
@@ -596,7 +657,7 @@ export class Sim {
       o[V] = s[V] + s[W + 1] * rz - s[W + 2] * ry + s[A] * kick + dm.cos(side) * sv; o[V + 1] = s[V + 1] + s[W + 2] * rx - s[W] * rz + s[A + 1] * kick + dm.sin(side) * sv; o[V + 2] = s[V + 2] + s[A + 2] * kick + 0.28;
       const wx = s[W] + (this.rand() - 0.5) * 30, wy = s[W + 1] + (this.rand() - 0.5) * 30, wz = s[W + 2], wa = wx * o[A] + wy * o[A + 1] + wz * o[A + 2];
       for (let i = 0; i < 3; i++) o[L + i] = pd.It * [wx, wy, wz][i] + (pd.Ia - pd.It) * wa * o[A + i];
-      omega(p); p.spin = wa; this.bodies.push(p);
+      omega(p); p.spin = wa; if (!k && b.broke) p.active = false; this.bodies.push(p);
     });
     this.events.push({ type: 'burst', t: this.t, a: b.id, p: [s[X], s[X + 1], s[X + 2]] });
   }
@@ -628,7 +689,7 @@ function slope(C, i) { const dr = (C.R[(i + 1) % N] - C.R[(i + N - 1) % N]) / (2
 const zc_ = new Map(), zE = e => { let z = zc_.get(e); if (z === undefined) zc_.set(e, z = zeta(e)); return z; };
 const C8 = Array.from({ length: 8 }, (_, k) => dm.cos(k * TAU / 8));
 const PITCH = 0.0024, TOOTH = 0.0008;
-const PLAY = 0.004, CLICK = 0.1;                                       // radians: free play in the joint, and travel of one click (three make about 17 degrees)
+const PLAY = 0.010, CLICK = 0.1;                                       // radians: free play in the joint, and travel of one click (three make about 17 degrees)
 function pzAdd(x, y, z, w, q) {
   c[1] += w * (q[X] + x * q[E1] + y * q[E2] + z * q[A]); c[2] += w * (q[X + 1] + x * q[E1 + 1] + y * q[E2 + 1] + z * q[A + 1]); c[3] += w * (q[X + 2] + x * q[E1 + 2] + y * q[E2 + 2] + z * q[A + 2]);
 }
@@ -652,22 +713,24 @@ function outline(id) {
 }
 // Floor profiles are piecewise-linear slopes [mm, slope], integrated exactly.
 export const FLOORS = {
+  bowl:  { name: 'Bowl', note: 'Slopes down to the middle from everywhere, so nobody sits out the fight.', R: 150, k: [[0, 0], [11, .12], [31, .20], [71, .24], [106, .27], [132, .30], [150, .34], [400, .34]] },
   ridge: { name: 'Ridged dish', note: 'Shallow middle, banked ridge, flat shelf outside it.', R: 176, k: [[0, 0], [60, .05], [100, .12], [134, .44], [148, .06], [180, .05], [400, .05]] },
   dish:  { name: 'Smooth dish', note: 'One continuous curve up to the wall.', R: 165, k: [[0, 0], [60, .07], [120, .20], [165, .42], [400, .42]] },
   crater:{ name: 'Crater', note: 'A central dome pushes everyone into one trench.', R: 165, k: [[0, 0], [45, -.17], [85, 0], [120, .20], [165, .55], [400, .55]] },
   flat:  { name: 'Near flat', note: 'Almost no pull to the middle.', R: 140, k: [[0, 0], [140, .05], [400, .05]] },
 };
 export const ARENA_PRESETS = {
-  overdrive: { name: 'Overdrive', note: 'Toothed rail that slings geared tips.', shape: 'round', floor: 'ridge', rail: true, pockets: 1, mouth: .5, wall: 42, lid: true, depth: 1, rpm: 0 },
-  basin:     { name: 'The Basin', note: 'Plain ridged dish, one narrow exit.', shape: 'round', floor: 'ridge', rail: false, pockets: 1, mouth: .5, wall: 42, lid: true, depth: 1, rpm: 0 },
+  basin:     { name: 'The Basin', note: 'Rounded square bowl. The corners keep throwing tops back into the middle.', shape: 'square', floor: 'bowl', rail: false, pockets: 1, mouth: .5, wall: 42, lid: true, depth: 1, rpm: 0 },
+  overdrive: { name: 'Overdrive', note: 'Toothed rail that slings geared tips.', shape: 'round', floor: 'bowl', rail: true, pockets: 1, mouth: .5, wall: 42, lid: true, depth: 1, rpm: 0 },
   delta:     { name: 'Delta', note: 'Triangle. Long straights, violent corners.', shape: 'tri', floor: 'ridge', rail: true, pockets: 0, wall: 42, lid: true, depth: 1, rpm: 0 },
-  hex:       { name: 'Hex Cage', note: 'Six plates and a flat floor.', shape: 'hex', floor: 'flat', rail: false, pockets: 0, wall: 42, lid: true, depth: 1, rpm: 0 },
+  hex:       { name: 'Hex Cage', note: 'Six plates round a bowl.', shape: 'hex', floor: 'bowl', rail: false, pockets: 0, wall: 42, lid: true, depth: 1, rpm: 0 },
   crater:    { name: 'Crater', note: 'A dome in the middle, one shared trench.', shape: 'round', floor: 'crater', rail: false, pockets: 0, wall: 38, lid: true, depth: 1, rpm: 0 },
-  velodrome: { name: 'Velodrome', note: 'Oval, railed all the way round.', shape: 'oval', floor: 'ridge', rail: true, pockets: 0, wall: 42, lid: true, depth: 1, rpm: 0 },
-  court:     { name: 'Square Court', note: 'Smooth square dish, corner traps.', shape: 'square', floor: 'dish', rail: false, pockets: 0, wall: 38, lid: true, depth: 1, rpm: 0 },
-  turntable: { name: 'Turntable', note: 'The floor turns at 78 rpm.', shape: 'round', floor: 'dish', rail: false, pockets: 0, wall: 38, lid: true, depth: .8, rpm: 78 },
-  oldschool: { name: 'Old School', note: 'No lid, three wide exits. Expect ring-outs.', shape: 'round', floor: 'ridge', rail: true, pockets: 3, wall: 42, depth: 1, rpm: 0 },
-  sumo:      { name: 'Sumo Table', note: 'No walls, just a low kerb.', shape: 'round', floor: 'dish', rail: false, pockets: 0, wall: 0, kerb: 6, depth: 0.7, rpm: 0 },
+  velodrome: { name: 'Velodrome', note: 'Oval, railed all the way round.', shape: 'oval', floor: 'bowl', rail: true, pockets: 0, wall: 42, lid: true, depth: 1, rpm: 0 },
+  court:     { name: 'Pit', note: 'Triangular bowl, no way out. The most hits of any arena.', shape: 'tri', floor: 'bowl', rail: false, pockets: 0, wall: 42, lid: true, depth: 1, rpm: 0 },
+  ring:      { name: 'Round Bowl', note: 'Plain and round. Fast tops circle the wall and wait.', shape: 'round', floor: 'bowl', rail: false, pockets: 1, mouth: .5, wall: 42, lid: true, depth: 1, rpm: 0 },
+  turntable: { name: 'Turntable', note: 'The floor turns at 78 rpm.', shape: 'round', floor: 'bowl', rail: false, pockets: 0, wall: 38, lid: true, depth: .8, rpm: 78 },
+  oldschool: { name: 'Old School', note: 'No lid, three wide exits. Expect ring-outs.', shape: 'round', floor: 'bowl', rail: true, pockets: 3, wall: 42, depth: 1, rpm: 0 },
+  sumo:      { name: 'Sumo Table', note: 'No walls, just a low kerb.', shape: 'round', floor: 'bowl', rail: false, pockets: 0, wall: 0, kerb: 6, depth: 0.7, rpm: 0 },
 };
 const POCKETS = [[], [[-90, 46]], [[-90, 38], [90, 38]], [[-90, 44], [-28, 26], [-152, 26]], [[-90, 26], [0, 26], [90, 26], [180, 26]]];
 export function makeArena(cfg) {
@@ -691,12 +754,12 @@ export function makeArena(cfg) {
   };
   const polar = (a, r) => { rho(dm.cos(a), dm.sin(a), t); return r / t[0]; };       // distance from centre to the outline rho = r along angle a
   const posts = []; if (gap) for (const g of gap) for (let k = 0; k < 2; k++) { const a = g[0] + k * g[1] + (k ? 1 : -1) * 0.004 / R, q = polar(a, R + 0.004); posts.push([dm.cos(a) * q, dm.sin(a) * q]); }
-  const railR = { ridge: 0.121, dish: 0.122, crater: 0.118, flat: 0.112 }[cfg.floor];
+  const railR = { bowl: 0.110, ridge: 0.121, dish: 0.122, crater: 0.118, flat: 0.112 }[cfg.floor];
   // A clear dome resting on the wall, with a round launch opening. Height above the wall: H (1 - (rho / R)^2).
   const lid = !open && cfg.lid ? { clip: cfg.clip ?? 25, H: (cfg.dome ?? 34) * 1e-3, ro: Math.min(R * 0.9, (cfg.hole ?? 170) * 5e-4), zt: hR + cfg.wall * 1e-3 } : null; if (lid) lid.z = r => lid.zt + lid.H * (1 - r * r / (R * R)), lid.zo = lid.z(lid.ro);
   const rail = cfg.rail ? { R: railR, h: 0.005, gap: gap ? [[(-90 - (15 + 19 * (cfg.mouth ?? 1))) * deg, (30 + 38 * (cfg.mouth ?? 1)) * deg]] : null, guides: [] } : null;
   // where the rail stops for the main exit, two low dividers run out from its ends to the exit posts, so the outer shelf isn't a racetrack
-  if (rail && gap) { const g = rail.gap[0], q = gap[0]; for (const [a, k] of [[g[0], 0], [g[0] + g[1], 1]]) { const r = polar(a, railR), P = posts[k]; rail.guides.push([dm.cos(a) * r, dm.sin(a) * r, P[0], P[1]]); } }
+  if (rail && gap) { const g = rail.gap[0]; for (const [a, k] of [[g[0], 0], [g[0] + g[1], 1]]) { const r = polar(a, railR), P = posts[k]; rail.guides.push([dm.cos(a) * r, dm.sin(a) * r, P[0], P[1], k]); } }
   return {
     lid, cfg, R, prof, rho, floor, gap, posts, polar, open, kerb: open && cfg.kerb ? hR + cfg.kerb * 1e-3 : 0, steep2: 0.0064, hR, outR: open ? R + 0.004 : R + 0.014, floorW: cfg.shape === 'round' ? (cfg.rpm || 0) * TAU / 60 : 0,
     wall: open ? null : { R, top: hR + cfg.wall * 1e-3, lip: hR + 0.008 }, rail,
@@ -704,12 +767,13 @@ export function makeArena(cfg) {
 }
 const deg = Math.PI / 180, BENCH = -0.0475;                // the bench top the stadium stands on
 // Opening positions: evenly spaced, thrown inwards at an angle, the way two players launch across a stadium.
+export const LV = [0.2, 0.3];
 export function openers(n, arena, r, opt = {}) {
   // hand scatter: skill 1 is a practised player (about 3% in speed, a degree or two of lean, tens of milliseconds between releases)
   const out = [], base = opt.angle ?? (r() * 360), k = opt.scatter ?? 1, g = () => (r() + r() + r() + r() - 2) * 1.73;
   for (let i = 0; i < n; i++) {
     const a = (base + i * 360 / n + (r() - 0.5) * 24) * deg, rad = Math.min(arena.polar(a, arena.R) * (0.40 + r() * 0.1), arena.lid ? Math.max(0.02, arena.polar(a, arena.lid.ro) - 0.029) : 9);      // with a lid on, launches go in through the opening
-    const aim = a + Math.PI + (r() - 0.5) * 1.3 + (opt.swirl ?? 0.75), sp = (0.2 + r() * 0.3) * (arena.open ? 0.4 : 1);
+    const aim = a + Math.PI + (r() - 0.5) * 1.3 + (opt.swirl ?? 0.75), sp = (LV[0] + r() * LV[1]) * (arena.open ? 0.4 : 1);
     out.push({ x: dm.cos(a) * rad, y: dm.sin(a) * rad, z: 0.022 + r() * 0.012 + Math.abs(g()) * 0.02 * k, vx: dm.cos(aim) * sp, vy: dm.sin(aim) * sp, vz: -0.3, tilt: Math.abs((opt.tilt ?? 1.5) + g() * 0.8 * k), dir: r() * 360, phase: r() * TAU, rpm: (opt.rpm ?? 10000) * (1 + 0.03 * k * g()) });
   }
   return out;

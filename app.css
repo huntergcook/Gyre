@@ -99,3 +99,10 @@ input[type=file]{min-height:44px;max-width:100%}
 body.edit #cards,body.edit #clock,body.edit #result,body.edit #call{display:none}
 #photo{color:#fff}#photo p{color:#fff}#photo button{background:#fff}
 .age{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:14px;margin:-6px 0 12px}.age button{flex:none}
+
+.dhead{display:flex;gap:12px;align-items:center}.dhead h2{font:italic 800 32px/1 var(--disp);overflow-wrap:anywhere}.dhead button,#pane .row button{display:flex;gap:7px;align-items:center}
+#d-rim{width:100%;height:170px;display:block;border:3px solid var(--ink);border-radius:8px;cursor:pointer;background:var(--up)}
+.marks{list-style:none;margin:0;padding:0;display:grid;gap:6px}.marks button{width:100%;text-align:left;padding:8px 12px;display:block}.marks b{display:block;font:700 20px/1.1 var(--disp)}.marks span{font-size:14px;color:var(--dim)}.marks button[aria-pressed=true]{background:#17181c;color:#fff}.marks button[aria-pressed=true] span{color:#cfcabb}
+#result .row{flex-wrap:wrap}#wild{margin:0 0 8px}
+
+.age{flex-wrap:wrap}.age span{flex:1 1 100%}.age button{flex:1}

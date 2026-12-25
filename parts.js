@@ -24,6 +24,18 @@ export const METALS = {
   uranium:  { name: 'Depleted uranium', rho: 18530, E: 200, nu: .22, sy: 850, mu: .35, k: 27, cp: 117, Tm: 1400, Kc: 40, C: 0.007, color: 0x6a6b60, rough: .58 },   // U-0.75Ti, aged. rho and sy: Koger & Hemperly, Oak Ridge Y-12
   gold:     { name: 'Gold',           rho: 19300, E: 78,  nu: .44, sy: 100,  mu: .42, k: 318, cp: 129, Tm: 1337, Kc: 60, C: 0.02, color: 0xf2b73c, rough: .22 },
   osmium:   { name: 'Osmium',         rho: 22590, E: 550, nu: .25, sy: 1300, mu: .22, k: 88, cp: 130, Tm: 3306, Kc: 8, C: 0, color: 0x8b9bb0, rough: .30 },
+  // --- stranger stuff. ft = breaking strength in bending, MPa. `brittle` ones have no give: a crack that starts runs right through and the blade is gone.
+  zirconium:{ name: 'Zirconium',      rho: 6520,  E: 94,  nu: .34, sy: 380,  mu: .40, k: 22, cp: 285, Tm: 2128, Kc: 60, C: 0.02, color: 0xa39f97, rough: .36 },
+  ferro:    { name: 'Ferrocerium',    rho: 6700,  E: 60,  nu: .27, sy: 260,  mu: .42, k: 13, cp: 210, Tm: 1050, Kc: 7, C: 0, color: 0x6b6a6e, rough: .62 },
+  rust:     { name: 'Rusty iron',     rho: 7200,  E: 120, nu: .26, sy: 240,  mu: .48, k: 50, cp: 460, Tm: 1430, Kc: 20, C: 0.02, color: 0x8a4a2a, rough: .88, oxide: true },
+  glass:    { name: 'Glass',          rho: 2500,  E: 72,  nu: .22, sy: 3600, mu: .42, k: 1.0, cp: 840, Tm: 1000, Kc: 0.75, ft: 55, C: 0, color: 0xbfe3dc, rough: .06, brittle: true, clear: .42, solid: true },
+  ceramic:  { name: 'Alumina ceramic', rho: 3900, E: 370, nu: .22, sy: 2600, mu: .32, k: 28, cp: 880, Tm: 2300, Kc: 4, ft: 330, C: 0, color: 0xf1ece2, rough: .34, brittle: true, solid: true },
+  flint:    { name: 'Flint',          rho: 2600,  E: 74,  nu: .1,  sy: 3000, mu: .45, k: 3, cp: 740, Tm: 1980, Kc: 1.6, ft: 110, C: 0, color: 0x3c3a3b, rough: .38, brittle: true, solid: true },
+  diamond:  { name: 'Diamond',        rho: 3515,  E: 1100, nu: .07, sy: 20000, mu: .10, k: 1500, cp: 510, Tm: 3800, Kc: 6, ft: 700, C: 0, color: 0xeaf6ff, rough: .03, brittle: true, clear: .3, solid: true },
+  ice:      { name: 'Ice',            rho: 917,   E: 9.3, nu: .33, sy: 25,   mu: .06, k: 2.2, cp: 2050, Tm: 313, Kc: 0.12, ft: 9, C: 0, color: 0xcfe9f7, rough: .12, brittle: true, clear: .5, solid: true },
+  chocolate:{ name: 'Dark chocolate', rho: 1270,  E: 1.1, nu: .35, sy: 9,    mu: .35, k: 0.25, cp: 1600, Tm: 307, Kc: 0.25, ft: 6, C: 0.02, color: 0x3b2116, rough: .40, brittle: true, solid: true },
+  acrylic:  { name: 'Acrylic',        rho: 1180,  E: 3.1, nu: .37, sy: 115,  mu: .40, k: 0.19, cp: 1470, Tm: 390, Kc: 1.3, ft: 85, C: 0.04, color: 0xff5a7a, rough: .10, brittle: true, clear: .55, solid: true },
+  oak:      { name: 'Oak',            rho: 720,   E: 11,  nu: .35, sy: 48,   mu: .42, k: 0.17, cp: 2000, Tm: 570, Kc: 9, C: 0.03, color: 0xa9793f, rough: .72, solid: true },
 };
 export const RIMS = {
   bare:   { name: 'Bare metal', mu: 0 },
@@ -43,12 +55,12 @@ export const TIPS = {
   bearing:{ name: 'Bearing', note: 'The tip turns freely, so floor friction hardly touches the spin.', mu: 0.18, E: 2.2e9, m: 3.1, gear: 4.0, free: true, rings: [[0, 2.2, 0]] },
 };
 export const CORES = {
-  tri:   { name: 'Tri-60',  sides: 3, h: 6.0, m: 6.2, lock: 0.021 },
-  quad:  { name: 'Quad-70', sides: 4, h: 7.0, m: 6.4, lock: 0.023 },
-  penta: { name: 'Penta-60', sides: 5, h: 6.0, m: 6.6, lock: 0.0245 },
-  nona:  { name: 'Nona-60', sides: 9, h: 6.0, m: 6.3, lock: 0.0265 },
-  low:   { name: 'Low-50',  sides: 4, h: 5.0, m: 5.9, lock: 0.0195 },
-  high:  { name: 'High-85', sides: 3, h: 8.5, m: 7.0, lock: 0.0205 },
+  tri:   { name: 'Tri-60',  sides: 3, h: 6.0, m: 6.2, lock: 0.0394 },
+  quad:  { name: 'Quad-70', sides: 4, h: 7.0, m: 6.4, lock: 0.0431 },
+  penta: { name: 'Penta-60', sides: 5, h: 6.0, m: 6.6, lock: 0.0460 },
+  nona:  { name: 'Nona-60', sides: 9, h: 6.0, m: 6.3, lock: 0.0498 },
+  low:   { name: 'Low-50',  sides: 4, h: 5.0, m: 5.9, lock: 0.0365 },
+  high:  { name: 'High-85', sides: 3, h: 8.5, m: 7.0, lock: 0.0384 },
 };
 // Blade: lobes, R outer radius, depth of the valleys, rake (-1 ramp leads .. +1 steep face leads),
 // edge (higher = pointier), thick (mm of metal), inner radius, bevel (deg, + lifts, - slams), heavy (one lobe bigger, mm)
@@ -67,23 +79,47 @@ export const PRESETS = [
 ];
 
 // ---- contour -------------------------------------------------------------
+// Outline of one lobe, u from its trailing root (0) to its leading root (1), 1 = full radius. `a` is where the rise ends, `sp` how much of the lobe rides
+// at full radius, `lead` how much of it the leading face takes. A deburred casting keeps corners of about 0.2 mm, and it is those corners that catch.
+export const STYLES = {
+  classic: { name: 'Classic', steps: 2 }, saw: { name: 'Saw', steps: 0 }, hook: { name: 'Hooks', steps: 1 }, spike: { name: 'Spikes', steps: 0 }, cusp: { name: 'Crescents', steps: 0 },
+  gear: { name: 'Gear', steps: 0 }, shard: { name: 'Shards', steps: 0 }, flame: { name: 'Flames', steps: 1 }, twin: { name: 'Twin fang', steps: 0 }, petal: { name: 'Petals', steps: 0 },
+};
+const clip = (v, a, b) => v < a ? a : v > b ? b : v, saw3 = (u, P) => { for (let i = 1; i < P.length; i++) if (u <= P[i][0]) { const [x, y] = P[i - 1], [X, Y] = P[i]; return X - x < 1e-9 ? Y : y + (Y - y) * (u - x) / (X - x); } return P[P.length - 1][1]; };
+export const edgeOf = b => { const n = Math.max(1, Math.round(b.lobes)), S = STYLES[b.style] || STYLES.classic; return { crisp: b.crisp ?? 0.85, steps: Math.round(b.steps ?? (n > 8 ? Math.min(1, S.steps) : S.steps)), cut: b.cut ?? clip(0.16 + 0.1 * b.depth, 0.2, 0.45) }; };
 export function contour(b, spin) {
-  const R = new Float64Array(N), n = Math.max(1, Math.round(b.lobes));
+  const R = new Float64Array(N), n = Math.max(1, Math.round(b.lobes)), st = b.style || 'classic', { crisp, steps, cut } = edgeOf(b), arc = TAU * b.R / n;
   // span = share of each lobe that rides at full radius. High span keeps the envelope round and leaves notches that bite.
-  const sp = Math.min(0.9, b.span ?? 0), w = 1 - sp, a = (0.5 + 0.44 * b.rake) * w, p = 0.75 + b.edge * 0.75;
+  const sp0 = Math.min(0.9, b.span ?? 0), w = 1 - sp0, a = (0.5 + 0.44 * b.rake) * w, p = 0.75 + b.edge * 0.75, steep = Math.min(0.5, Math.max(0.42, b.depth * 0.3) / arc);      // steep: the shortest face a 73 degree draft allows
+  const lead = Math.max(steep, (w - a) * (1 - crisp)), sp = 1 - a - lead;
+  // Uneven lobes: `vary` makes every g-th lobe shorter or taller, where g divides the count so the blade can still balance
+  const vary = b.vary || 0, g = [2, 3, 5].find(q => n % q === 0) || 1, H = [1, 0.35, 0.7, 0.15, 0.55], tall = k => 1 - vary * (g > 1 ? 1 - H[k % g] : 0);
+  // shards: random straight cuts, repeated two to four times round the rim
+  let P = null; if (st === 'shard') { let h = (Math.round(b.seed || 1) * 2654435761) >>> 0; const r = () => (h = (h * 1664525 + 1013904223) >>> 0) / 4294967296; P = [[0, 0]]; const m = 3 + Math.floor(r() * 3); for (let i = 1; i <= m; i++) P.push([(i - 0.25 - r() * 0.5) / m * 0.94, i % 2 ? 0.65 + r() * 0.35 : 0.1 + r() * 0.6]); P[1 + 2 * Math.floor(r() * Math.ceil(m / 2 - 0.01)) % m][1] = 1; P.push([1, 0]); }
   for (let i = 0; i < N; i++) {
-    const th = i / N * n, k = Math.floor(th), u = th - k;
-    let f = u < a ? dm.pow(u / a, p) : u < a + sp ? 1 : dm.pow((1 - u) / (w - a), p);
-    f = f * f * (3 - 2 * f) * 0.45 + f * 0.55;
-    let r = b.R - b.depth * (1 - f);
+    const th = i / N * n, k = Math.floor(th), u = th - k; let f = 1, r;
+    if (st === 'classic' || st === 'flame') {
+      f = u < a ? dm.pow(u / a, p) : u < a + sp ? 1 : clip((1 - u) / lead, 0, 1); f = (f * f * (3 - 2 * f) * 0.45 + f * 0.55) * (1 - crisp) + f * crisp;
+      if (st === 'flame') f *= 0.72 + 0.28 * Math.abs(dm.sin(Math.PI * (2.5 * u + 0.25)));
+    } else if (st === 'saw') f = u < 1 - steep ? dm.pow(u / (1 - steep), 0.6 + 0.6 * p) : (1 - u) / steep;
+    else if (st === 'hook') { const t = 1 - steep * 0.8; f = u < 0.5 * w ? 0.3 * u / (0.5 * w) : u < t - 0.12 ? 0.3 + 0.5 * dm.pow((u - 0.5 * w) / (t - 0.12 - 0.5 * w), 1.6) : u < t ? 0.8 + 0.2 * (u - t + 0.12) / 0.12 : (1 - u) / (1 - t); }
+    else if (st === 'spike') { const c0 = 0.5 + 0.3 * b.rake, q = Math.max(steep * 1.2, 0.16 + 0.3 * sp0); f = u < c0 ? 1 - (c0 - u) / q : 1 - (u - c0) / Math.max(steep, q * (1 - 0.7 * crisp)); f = f < 0 ? 0 : f; }
+    else if (st === 'cusp') f = 1 - dm.pow(dm.sin(Math.PI * dm.pow(u, 1 + 0.5 * b.rake)), 0.8);
+    else if (st === 'gear') { const h = 0.3 + 0.5 * sp0; f = u < h ? Math.min(1, u / steep, (h - u) / steep) : 0; }
+    else if (st === 'shard') f = saw3(u, P);
+    else if (st === 'twin') { const q = 0.62; f = u < q ? 0.62 * u / (q - steep) : (u - q) / (1 - q - steep); if (u > q - steep && u < q) f = 0.62 * (q - u) / steep; else if (u > 1 - steep) f = (1 - u) / steep; f = clip(f, 0, 1); }
+    else if (st === 'petal') f = Math.sqrt(dm.sin(Math.PI * u));
+    r = b.R - b.depth * (1 - f * tall(k));
+    // small secondary teeth along the crown: each rises gently, then drops off a sharp corner on its leading side
+    if (steps > 0 && f > 0.98) { const v = clip((u - a) / sp, 0, 0.9999) * (steps + 1), q = v - Math.floor(v); r -= cut * (1 - q); }
     if (b.heavy && k === 0) r += b.heavy * dm.ip(dm.sin(Math.PI * u), 2); else if (b.heavy) r -= b.heavy * 0.25;
     R[spin > 0 ? i : (N - i) % N] = r * MM;
   }
-  return smooth(R, 3);                       // real castings have ~0.5 mm edge radii
+  return smooth(R, crisp > 0.6 ? 1 : crisp > 0.3 ? 2 : 3, crisp > 0.6 ? 1 : 2);                       // corner radius: about 0.2 mm when crisp, 0.5 mm when worn or cheaply cast
 }
-function smooth(R, w) {
+function smooth(R, w, times = 2) {
   let a = R;
-  for (let k = 0; k < 2; k++) {
+  for (let k = 0; k < times; k++) {
     const o = new Float64Array(N);
     for (let i = 0; i < N; i++) { let s = 0; for (let j = -w; j <= w; j++) s += a[(i + j + N) % N]; o[i] = s / (2 * w + 1); }
     a = o;
