@@ -43,12 +43,12 @@ export const TIPS = {
   bearing:{ name: 'Bearing', note: 'The tip turns freely, so floor friction hardly touches the spin.', mu: 0.18, E: 2.2e9, m: 3.1, gear: 4.0, free: true, rings: [[0, 2.2, 0]] },
 };
 export const CORES = {
-  tri:   { name: 'Tri-60',  sides: 3, h: 6.0, m: 6.2, lock: 0.0155 },
-  quad:  { name: 'Quad-70', sides: 4, h: 7.0, m: 6.4, lock: 0.0170 },
-  penta: { name: 'Penta-60', sides: 5, h: 6.0, m: 6.6, lock: 0.0180 },
-  nona:  { name: 'Nona-60', sides: 9, h: 6.0, m: 6.3, lock: 0.0195 },
-  low:   { name: 'Low-50',  sides: 4, h: 5.0, m: 5.9, lock: 0.0145 },
-  high:  { name: 'High-85', sides: 3, h: 8.5, m: 7.0, lock: 0.0150 },
+  tri:   { name: 'Tri-60',  sides: 3, h: 6.0, m: 6.2, lock: 0.021 },
+  quad:  { name: 'Quad-70', sides: 4, h: 7.0, m: 6.4, lock: 0.023 },
+  penta: { name: 'Penta-60', sides: 5, h: 6.0, m: 6.6, lock: 0.0245 },
+  nona:  { name: 'Nona-60', sides: 9, h: 6.0, m: 6.3, lock: 0.0265 },
+  low:   { name: 'Low-50',  sides: 4, h: 5.0, m: 5.9, lock: 0.0195 },
+  high:  { name: 'High-85', sides: 3, h: 8.5, m: 7.0, lock: 0.0205 },
 };
 // Blade: lobes, R outer radius, depth of the valleys, rake (-1 ramp leads .. +1 steep face leads),
 // edge (higher = pointier), thick (mm of metal), inner radius, bevel (deg, + lifts, - slams), heavy (one lobe bigger, mm)

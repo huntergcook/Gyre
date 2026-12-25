@@ -19,7 +19,7 @@ Three.js loads from jsDelivr, so the first visit needs an internet connection. P
 ## What is simulated
 
 - **Motion:** six degrees of freedom per top at 24 kHz, 144 kHz in contact. Free spinning is solved exactly.
-- **Contact:** elastic flattening, permanent dents, work hardening, burrs, chipping, cracks, flash heating and metal transfer.
+- **Contact:** elastic flattening, blades that bend and ring, permanent dents, work hardening, burrs, flash heating and metal transfer. Cracks and chips are modelled but rare, as in real life.
 - **Arena:** dish, a rail that meshes tooth by tooth, flexible walls, a loose domed lid that can be knocked off, and a stadium that slides on the table.
 - **Lock:** a three-click ratchet between blade and core.
 - **Wear:** tops keep their dents, scratches, cracks and lost balance from battle to battle.
@@ -29,7 +29,7 @@ Three.js loads from jsDelivr, so the first visit needs an internet connection. P
 ## Check it
 
 ```
-npm run check                                   # 15 cases against theory
+npm run check                                   # 16 cases against theory
 node tools/lid.mjs                              # throws 360 tops at the lid
 node tools/finishes.mjs '{}' 80                 # how battles between random tops end
 node tools/battle.mjs 4 overdrive               # round robin of the classic designs
@@ -47,7 +47,7 @@ The mechanics match theory, and solo spin times, round lengths and blade tones l
 | `parts.js`, `trim.js`, `random.js` | metals, parts, plastic, randomizer |
 | `baker.js`, `player.js`, `worker.js` | compute a battle ahead, then play it back |
 | `modes.js`, `audio.js`, `acoustics.js` | blade vibration, sound, recording analysis |
-| `render.js`, `trace.js` | drawing and path-traced photos |
+| `render.js`, `scars.js`, `trace.js` | drawing, marks cut into the metal, path-traced photos |
 | `lab.js`, `study.js` | experiments, theory checks, stored results |
 | `main.js`, `app.css`, `index.html` | interface |
 

@@ -1,0 +1,7 @@
+// the same two tops fight again and again with their wear carried over
+import { build, clone, PRESETS, launcherRpm } from '../parts.js'; import { Sim, makeArena, rng, openers } from '../physics.js'; import { randomTop } from '../random.js';
+const [,,P='6',L='15',off='0',lim='14']=process.argv, C={battles:0,snap:0,chip:0,crack:0,lid:0,burst:0,out:0,click:0}, by={}; let dent=[],kk=[];
+for(let p=0;p<+P;p++){const r=rng(p*37+11+ +off*1000), T=[randomTop(PRESETS[0],{},r),randomTop(PRESETS[4],{},r)];let W=[null,null];
+ for(let k=0;k<+L;k++){const D=T.map(t=>build(t)),s=new Sim(D,makeArena('overdrive'),{seed:p*100+k,worn:W}),q=rng(k*7+p*91+5);openers(2,s.arena,q).forEach((o,i)=>s.launch(i,{...o,rpm:launcherRpm(D[i],9400)}));while(!s.over&&s.t<+lim){s.run(480);for(const e of s.events){if(e.type in C)C[e.type]++;if(e.type==='snap'||e.type==='chip'){const m=T[s.bodies[e.a].owner??e.a].blade.metal;by[m+' '+e.type]=(by[m+' '+e.type]||0)+1}}s.events.length=0}if(s.over?.how==='Fly out'||s.over?.how==='Ring out')C.out++;C.battles++;kk.push(...s.bodies.slice(0,2).map(b=>b.Kmax||0));W=s.bodies.slice(0,2).map(b=>s.wornState(b))}
+ dent.push(...W.map((w,i)=>T[i].blade.metal+' '+(w.max*1e6).toFixed(0)+'um crack '+(Math.max(...w.cr)*1e6).toFixed(0)+'um chips '+w.chips+' snaps '+w.snaps+' tip '+(w.tipV*1e9).toFixed(3)))}
+kk.sort((a,b)=>a-b);console.log(JSON.stringify(C),JSON.stringify(by),'K/Kc p50',kk[kk.length>>1].toFixed(2),'p99',kk[kk.length*.99|0].toFixed(2),'max',kk.at(-1).toFixed(2));console.log(dent.join('\n'));

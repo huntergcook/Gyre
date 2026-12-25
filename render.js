@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Rim, pack, unpack } from './scars.js';
 import { trimPatches, trimOn } from './trim.js';
 import { build, N, METALS, RIMS } from './parts.js';
 const S = 100, TAU = Math.PI * 2, V3 = THREE.Vector3;           // scene unit = 1 cm
@@ -30,25 +31,35 @@ const NOISE = `float nh(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.
   float n3(vec3 p){ vec3 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(mix(nh(i),nh(i+vec3(1,0,0)),f.x),mix(nh(i+vec3(0,1,0)),nh(i+vec3(1,1,0)),f.x),f.y),mix(mix(nh(i+vec3(0,0,1)),nh(i+vec3(1,0,1)),f.x),mix(nh(i+vec3(0,1,1)),nh(i+vec3(1,1,1)),f.x),f.y),f.z); }
   // thin random scratches: cells of rotated lines, more of them as wear grows
   float scr(vec2 p,float amt,float sd){ float s=0.; for(int k=0;k<4;k++){ float a=float(k)*1.27+sd; vec2 q=mat2(cos(a),-sin(a),sin(a),cos(a))*p*(1.1+.5*float(k)); vec2 c=floor(q); float h=nh(vec3(c,sd+float(k)*7.)); if(h<amt){ vec2 f=fract(q); float bend=(h*13.-floor(h*13.)-.5)*.5; float d=abs(f.y-(.2+.6*fract(h*37.))-bend*f.x*(1.-f.x)); s=max(s,(1.-smoothstep(.006,.026,d))*smoothstep(0.,.18,f.x)*smoothstep(1.,.7,f.x)*(.4+.6*fract(h*91.))); } } return s; }`;
-function surface(m, kind, age, seed = 0, gain = 1) {
+function surface(m, kind, age, seed = 0, gain = 1, rim = null) {
   const k = FIN[kind]; m.userData.age = age; m.onBeforeCompile = sh => {
-    sh.uniforms.uAge = age; sh.uniforms.uSeed = { value: seed }; sh.uniforms.uGain = { value: gain }; sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vO;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvO=position;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vO; uniform float uAge,uSeed,uGain; uniform mat3 normalMatrix; ${NOISE}`)
+    sh.uniforms.uAge = age; sh.uniforms.uSeed = { value: seed }; sh.uniforms.uGain = { value: gain }; if (rim) Object.assign(sh.uniforms, rim.u); sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vO;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvO=position;' + (rim ? ' vNo=normal;' : '')); if (rim) sh.vertexShader = sh.vertexShader.replace('varying vec3 vO;', 'varying vec3 vO,vNo;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vO; uniform float uAge,uSeed,uGain; uniform mat3 normalMatrix; ${rim ? 'varying vec3 vNo; uniform sampler2D uRn,uRc; uniform vec2 uZ; uniform vec4 uHot; uniform vec3 uFresh,uBase; uniform float uRb;' : ''} ${NOISE}`)
       .replace('#include <map_fragment>', `#include <map_fragment>
         vec3 sp=vO+uSeed*3.7; float rad=length(vO.xy), ang=atan(vO.y,vO.x), big=n3(sp*2.3), mid=n3(sp*9.), fin=n3(sp*46.), px=length(fwidth(vO)); float near=1.-smoothstep(.004,.03,px); float sc=scr(vO.xy+vO.z*.7,.10+.75*uAge,uSeed)*uAge; float dRough=0.; vec3 dN=vec3(0.);
+        vec3 fn=cross(dFdx(vO),dFdy(vO)); float cv=length(fn.xy)>.8*length(fn)?0.:rad;      // tool marks run round the side at one height, and round the top at one radius
         ${k === 0 || k === 7 ? `dRough=(fin-.5)*.10+(mid-.5)*.08; dN=(vec3(n3(sp*60.),n3(sp*60.+9.),n3(sp*60.+21.))-.5)*.10*near;
           diffuseColor.rgb*=.97+.06*big; float hi=smoothstep(.5,.95,n3(sp*5.)+.25*n3(sp*21.)-.12)*uAge; diffuseColor.rgb=mix(diffuseColor.rgb,min(diffuseColor.rgb*1.2+.22,vec3(.95)),clamp(sc*.95+hi*.22,0.,1.)); dRough+=sc*.25+uAge*.12;
           float grime=smoothstep(.45,.85,big*.6+mid*.55)*uAge; diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.34,.31,.28),grime*.72);` : ''}
         ${k === 6 ? `dRough=(fin-.5)*.08; diffuseColor.rgb*=.9+.2*mid; diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.34,.33,.32),uAge*.35*smoothstep(.4,.8,mid));` : ''}
-        ${k === 1 ? `dRough=(mid-.5)*.12+(fin-.5)*.18; dN=(vec3(n3(sp*38.),n3(sp*38.+9.),n3(sp*38.+21.))-.5)*.15*uGain; diffuseColor.rgb*=.94+.05*mid+.05*fin; float pit=smoothstep(.80,.86,n3(sp*17.))*near; diffuseColor.rgb*=1.-.45*pit; dRough+=.3*pit;` : ''}
-        ${k === 2 ? `float ring=n3(vec3(rad*95.,uSeed,vO.z*95.)); dRough=(ring-.5)*.22+(big-.5)*.06; dN=vec3(vO.xy/max(rad,.01),0.)*(ring-.5)*.16*near; diffuseColor.rgb*=.94+.10*ring;` : ''}
-        ${k === 3 ? `float br=n3(vec3(vO.x*4.,vO.y*110.,vO.z*110.)); dRough=(br-.5)*.24; dN=vec3(0.,1.,0.)*(br-.5)*.16*near; diffuseColor.rgb*=.92+.14*br;` : ''}
+        ${k === 1 ? `float flow=n3(vec3(sp.x*3.,sp.y*3.,sp.z*14.)+mid*.8), ff=n3(sp*150.), nf=1.-smoothstep(.001,.008,px); dRough=(mid-.5)*.08+(flow-.5)*.08+(fin-.5)*.07+(ff-.5)*.12*nf; dN=((vec3(n3(sp*30.),n3(sp*30.+9.),n3(sp*30.+21.))-.5)*.045+(vec3(ff,n3(sp*150.+9.),n3(sp*150.+21.))-.5)*.06*nf)*uGain; diffuseColor.rgb*=.95+.05*mid+.03*fin; float pit=smoothstep(.87,.93,n3(sp*46.+3.))*nf; diffuseColor.rgb*=1.-.28*pit; dRough+=.22*pit;` : ''}
+        ${k === 2 ? `float nf=1.-smoothstep(.001,.008,px), ring=n3(vec3(cv*95.,uSeed,vO.z*95.)), r2=n3(vec3(cv*420.,uSeed+4.,vO.z*420.+ang*.6)); dRough=(ring-.5)*.12+(big-.5)*.06+(r2-.5)*.07*nf; vec3 ax=normalize(vec3(vO.xy/max(rad,.01)*.6,.8)); dN=ax*((ring-.5)*.05*near+(r2-.5)*.045*nf); diffuseColor.rgb*=.96+.05*ring+.03*r2*nf;` : ''}
+        ${k === 3 ? `float nf=1.-smoothstep(.001,.008,px), br=n3(vec3(ang*5.,cv*110.,vO.z*110.)), b2=n3(vec3(ang*9.,cv*380.,vO.z*380.)); dRough=(br-.5)*.14+(b2-.5)*.12*nf; dN=vec3(vO.xy/max(rad,.01)*.5,.8)*((br-.5)*.06*near+(b2-.5)*.09*nf); diffuseColor.rgb*=.95+.08*br;` : ''}
         ${k === 4 ? `float ox=smoothstep(.35,.75,big*.55+mid*.5+uAge*.15); dRough=ox*.24+(fin-.5)*.10; diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.55,.46,.42)+vec3(.0,.01,.02)*big,ox*.75); dN=(vec3(fin)-.5)*.08*near;` : ''}
         ${k === 5 ? `vec3 cc=floor(sp*7.); float cr=nh(cc); dRough=(cr-.5)*.20; dN=(vec3(nh(cc+3.),nh(cc+5.),nh(cc+7.))-.5)*.14; diffuseColor.rgb*=.86+.26*cr;` : ''}
         ${k > 0 && k < 6 ? `diffuseColor.rgb=mix(diffuseColor.rgb,min(diffuseColor.rgb*1.35+.05,vec3(1.)),sc*.8); dRough+=sc*.12; float dull=smoothstep(.4,.8,big*.7+fin*.35)*uAge; diffuseColor.rgb*=1.-.28*dull; dRough+=dull*.16;` : ''}`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=clamp(roughnessFactor+dRough,.06,1.);')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal=normalize(normal+normalMatrix*dN+normalMatrix*vec3(sc*.12,-sc*.1,0.));');
-  }; m.customProgramCacheKey = () => 'surf' + k; return m;
+    if (rim) sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', `
+        // the unrolled side: relief, freshly cut metal, heat colours and metal smeared off the other top
+        vec2 rv=vec2(ang/6.2831853,(vO.z-uZ.x)/(uZ.y-uZ.x)); vec2 gx=vec2(dFdx(rv.x),dFdy(rv.x)); gx-=floor(gx+.5); vec2 dx1=vec2(gx.x,dFdx(rv.y)), dy1=vec2(gx.y,dFdy(rv.y)); float sideW=smoothstep(.25,.6,length(vNo.xy)); float bw=smoothstep(.45,.75,length(vNo.xy)); diffuseColor.rgb*=mix(vec3(1.),uBase/max(texture2D(map,vMapUv).rgb,vec3(.02)),bw);
+        vec4 rn=textureGrad(uRn,rv,dx1,dy1), rc=textureGrad(uRc,rv,dx1,dy1); vec2 sl=(rn.xy*255.-128.)/170.*sideW; vec3 tg=vec3(-vO.y,vO.x,0.)/max(rad,.01); dN*=1.-.85*rn.a*sideW; dN-=(tg*sl.x+vec3(0.,0.,1.)*sl.y)*1.35;
+        diffuseColor.rgb=mix(diffuseColor.rgb,uFresh*(.9+.2*rn.b),rn.a*sideW*.85); diffuseColor.rgb=mix(diffuseColor.rgb,pow(rc.rgb,vec3(2.2)),rc.a*sideW); dRough+=(rn.b*255.-128.)/255.*.62*sideW; dRough+=rc.a*sideW*.18;
+      #include <roughnessmap_fragment>
+      roughnessFactor=mix(roughnessFactor,uRb,bw);`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        if(uHot.w>.001){ float da=ang-uHot.x; da-=floor(da/6.2831853+.5)*6.2831853; vec2 hd=vec2(da*rad,vO.z-uHot.y)/uHot.z; float g=exp(-dot(hd,hd))*uHot.w; totalEmissiveRadiance+=vec3(9.,2.6,.45)*g*g; }`);
+  }; m.customProgramCacheKey = () => (rim ? 'rim' : 'surf') + k; return m;
 }
 function ringMesh(profile, R, seg, mat, crisp = true) {        // profile: [inset, z] or [{r}, z] swept round the contour
   const pos = [], idx = [], uv = []; let base = 0;
@@ -69,7 +80,7 @@ function ringMesh(profile, R, seg, mat, crisp = true) {        // profile: [inse
   return m;
 }
 function skin(spec, c) {                                        // planar textures painted from the real contour
-  const Z = 1024, mk = () => { const e = document.createElement('canvas'); e.width = e.height = Z; const x = e.getContext('2d'); x.translate(Z / 2, Z / 2); x.scale(Z / 5.6, Z / 5.6); return [e, x]; };
+  const Z = innerWidth * devicePixelRatio > 1500 && innerWidth > 900 ? 2048 : 1024, mk = () => { const e = document.createElement('canvas'); e.width = e.height = Z; const x = e.getContext('2d'); x.translate(Z / 2, Z / 2); x.scale(Z / 5.6, Z / 5.6); return [e, x]; };
   const [ce, C] = mk(), [me, M] = mk(), b = spec.blade, metal = METALS[b.metal], n = Math.max(1, Math.round(b.lobes)), dir = spec.spin;
   const inner = b.body && b.body !== b.metal && b.split > 0 ? METALS[b.body] : null; const hex = v => '#' + new THREE.Color(v).getHexString(), mc = hex(metal.color);
   C.fillStyle = mc; C.fillRect(-3, -3, 6, 6); M.fillStyle = `rgb(0,${metal.rough * 255 | 0},${metal.plastic ? 0 : 255})`; M.fillRect(-3, -3, 6, 6); if (inner) { const r = Math.max(b.inner + .8, b.R - b.depth - b.split) / 10; C.fillStyle = hex(inner.color); C.beginPath(); C.arc(0, 0, r, 0, TAU); C.fill(); C.strokeStyle = 'rgba(0,0,0,.5)'; C.lineWidth = .02; C.stroke(); M.fillStyle = `rgb(0,${inner.rough * 255 | 0},255)`; M.beginPath(); M.arc(0, 0, r, 0, TAU); M.fill(); }
@@ -130,7 +141,9 @@ function badge(spec, z, plas) {
 export function makeTopMesh(spec) {
   const d = build(spec), g = new THREE.Group(), [map, orm] = skin(spec, d.c), b = spec.blade, seg = N;                                             // drawn at the physics' own resolution, so dents, burrs and missing teeth are real geometry
   const age = { value: 0 }; let h = 0; for (const c of spec.name || '') h = (h * 31 + c.charCodeAt(0)) % 997; const seed = h / 100 + (spec.serial || 1) * .37;
-  const metal = surface(new THREE.MeshStandardMaterial({ map, metalnessMap: orm, roughnessMap: orm, metalness: 1, roughness: 1, envMapIntensity: 1.55 }), OF[b.metal] || 'cast', age, seed, b.metal === 'lead' ? 1.6 : 1);
+  const bare = b.rim === 'bare', rim = bare ? new Rim(d, b.metal, METALS[b.metal].color) : null; if (rim) rim.u = { uRn: { value: rim.tn }, uRc: { value: rim.tc }, uZ: { value: new THREE.Vector2(d.zlo * S, d.zhi * S) }, uHot: { value: new THREE.Vector4(0, 0, .1, 0) }, uFresh: { value: new THREE.Color(METALS[b.metal].color).lerp(new THREE.Color('#ffffff'), b.metal === 'lead' ? .45 : .34) }, uBase: { value: new THREE.Color(METALS[b.metal].color) }, uRb: { value: METALS[b.metal].rough } };
+  const metal = surface(new THREE.MeshStandardMaterial({ map, metalnessMap: orm, roughnessMap: orm, metalness: 1, roughness: 1, envMapIntensity: 1.55 }), OF[b.metal] || 'cast', age, seed, b.metal === 'lead' ? 1.6 : 1, rim);
+  metal.rimMap = rim;
   const plas = (c, r = .52, o = {}) => { const { kind = 'plastic', ...k } = o; return surface(new THREE.MeshPhysicalMaterial({ color: new THREE.Color(c).lerp(new THREE.Color('#8b8780'), .02), roughness: Math.max(r, .46), specularIntensity: .8, envMapIntensity: .8, ...k }), kind, age, seed); };
   const z0 = d.zlo * S, z1 = d.zhi * S, bv = -Math.sin(b.bevel * Math.PI / 180) * (z1 - z0), ri = b.inner / 10, lo = Math.max(0, bv), hi = Math.max(0, -bv);
   const blade = new THREE.Group(), tr = trimOn(spec.trim);
@@ -148,9 +161,9 @@ export function makeTopMesh(spec) {
   const soft = spec.tip === 'rubber', tip = new THREE.Mesh(new THREE.LatheGeometry(clean.map(p => new THREE.Vector2(p[0], p[1])), 64), plas(soft ? '#26282c' : spec.colors[2], soft ? .85 : .5, soft ? { kind: 'rubber' } : {})); tip.geometry.rotateX(Math.PI / 2); tip.material.side = THREE.DoubleSide; low.add(tip);
   { const t = new THREE.InstancedMesh(new THREE.BoxGeometry(.11, .07, .17), tip.material, 16), o = new THREE.Object3D(); for (let i = 0; i < 16; i++) { const a = i / 16 * TAU; o.position.set(Math.cos(a) * gr, Math.sin(a) * gr, gz + .125); o.rotation.z = a; o.updateMatrix(); t.setMatrixAt(i, o.matrix); } low.add(t); }
   g.add(blade, low); g.traverse(o => { o.layers.set(1); o.castShadow = o.receiveShadow = true; });
-  g.userData = { def: d, blade, low, spec, rim: blade.children[0], tex: map, orm, age }; return g;
+  g.userData = { def: d, blade, low, spec, rim: blade.children[0], tex: map, orm, age, scars: rim }; return g;
 }
-export function disposeTree(o) { o.traverse(m => { if (m.geometry) m.geometry.dispose(); const k = m.material; if (k) for (const q of Array.isArray(k) ? k : [k]) { for (const t of ['map', 'metalnessMap']) q[t]?.dispose?.(); q.dispose(); } }); }
+export function disposeTree(o) { o.userData?.scars?.dispose(); o.traverse(m => { if (m.geometry) m.geometry.dispose(); const k = m.material; if (k) for (const q of Array.isArray(k) ? k : [k]) { for (const t of ['map', 'metalnessMap']) q[t]?.dispose?.(); q.dispose(); } }); }
 
 // ---------- stage ----------
 export class Stage {
@@ -163,7 +176,7 @@ export class Stage {
     const rim = new THREE.DirectionalLight('#bcd4ff', .7); rim.position.set(20, 34, 18); this.flash = [new THREE.PointLight('#ffd6a0', 0, 30, 2), new THREE.PointLight('#ffd6a0', 0, 30, 2)];
     this.scene.add(key, key.target, rim, ...this.flash); key.shadow.camera.layers.enableAll(); for (const l of [key, rim, ...this.flash]) l.layers.enableAll();
     this.u = { uN: T(0), uP: T(Array.from({ length: MAXT }, () => new THREE.Vector4())), uAx: T(Array.from({ length: MAXT }, () => new V3(0, 0, 1))), uC: T(Array.from({ length: MAXT }, () => new THREE.Color())), uTrail: T(null), uHalf: T(20), uWear: T(1), uShowPath: T(1) };
-    this.tops = []; this.sparks = new Sparks(this.scene); this.debris = new Debris(this.scene); this.arena = null; this.blobs = [];
+    this.tops = []; this.sparks = new Sparks(this.scene); this.debris = new Debris(this.scene); this.dust = new Debris(this.scene, 320); this.dust.m.castShadow = false; this.arena = null; this.blobs = [];
     this.trail = new Trail(r); this.u.uTrail.value = this.trail.rt.texture;
     this.buildDeck(); this.setQuality(quality); this.shake = 0; this.time = 0;
   }
@@ -265,25 +278,24 @@ export class Stage {
   // what past battles did to this top: outline, scars in the metal, scratched and grubby plastic, paint worn off the high spots
   age(i, w) {
     const u = this.tops[i]?.main.userData; if (!u || !w) return; u.age.value = 1 - Math.exp(-w.n / 7); if (w.w?.dR) { const R = u.def.c.R; u.rim.userData.reshape(R.map((r, k) => r + (w.w.dR[k] || 0) * 1e-6)); }
-    for (const [f, um, T, E] of (w.m || []).slice(-160)) this.scar(i, f, um, T, E);
+    this.tops[i].old = w; this.tops[i].fresh = false;
     const x = u.tex.image.getContext('2d'), y = u.orm.image.getContext('2d'), b = u.spec.blade, col = '#' + new THREE.Color(METALS[b.metal].color).getHexString(); let s = 7 + w.n; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647, k = Math.min(140, w.n * 9);
     for (let q = 0; q < k; q++) { const a = rnd() * TAU, r = (b.R - b.depth * rnd() - rnd() ** 2 * 5) / 10, l = .03 + rnd() * .10; for (const [c, st] of [[x, col], [y, 'rgb(0,70,255)']]) { c.strokeStyle = st; c.globalAlpha = .35 + .5 * rnd(); c.lineWidth = .012 + .03 * rnd(); c.beginPath(); c.arc(0, 0, r, a, a + l); c.stroke(); c.globalAlpha = 1; } }
-    u.tex.needsUpdate = u.orm.needsUpdate = true;
+    u.tex.needsUpdate = u.orm.needsUpdate = true; this.past(this.tops[i]); this.mk = null;
   }
   setTops(specs) { for (const t of this.tops) { this.scene.remove(t.main, t.spare); disposeTree(t.main); } this.tops = specs.map(s => { const main = makeTopMesh(s), spare = new THREE.Group(); this.scene.add(main, spare); return { main, spare, spec: s, col: new THREE.Color(s.colors[0]) }; }); }
 
-  // bright gouges where the softer metal gave way
-  scar(i, frac, um, T = 293, E = 0) {
-    const u = this.tops[i]?.main.userData; if (!u || i >= this.tops.length) return; const mt = u.spec.blade.metal;
-    if (T > 700 && E > .02 && u.spec.blade.rim === 'bare') {       // heat: temper colours on steel and titanium, a dull smear on metal that melted
-      const a = frac * TAU, r = u.def.c.R[Math.floor(frac * N) % N] * S, x = u.tex.image.getContext('2d'), tint = mt === 'steel' || mt === 'titanium' ? (T > 1400 ? '60,90,170' : T > 1000 ? '120,70,140' : '190,130,60') : mt === 'uranium' ? '20,20,18' : mt === 'zinc' || mt === 'magnesium' || mt === 'aluminium' ? '215,218,222' : '70,60,55';
-      x.strokeStyle = `rgba(${tint},${Math.min(.4, .06 + E * .25)})`; x.lineWidth = .16; x.lineCap = 'round'; x.beginPath(); x.arc(0, 0, r - .05, a - .07 - E * .05, a + .07 + E * .05); x.stroke(); u.tex.needsUpdate = true;
-    }
-    if (um < 6) return; const a = frac * TAU, r = u.def.c.R[Math.floor(frac * N) % N] * S, l = Math.min(.26, .04 + um * .0013), w = Math.min(.07, .014 + um * .0004);
-    for (const [t, c] of [[u.tex, `rgba(${new THREE.Color(METALS[mt].color).lerp(new THREE.Color('#fff'), .35).toArray().map(v => v ** .4545 * 255 | 0)},.34)`], [u.orm, 'rgba(0,95,255,.55)']]) { const x = t.image.getContext('2d'); x.strokeStyle = c; x.lineWidth = w; x.lineCap = 'round'; const b = a + (Math.random() - .5) * .05; x.beginPath(); x.moveTo(r * Math.cos(a), r * Math.sin(a)); x.lineTo((r - l) * Math.cos(b), (r - l) * Math.sin(b)); x.stroke(); t.needsUpdate = true; }
+  // Damage shown always matches the moment shown: going back in time takes the later marks off again.
+  marks(pl, specs) {
+    if (this.mk !== pl || pl.t < this.mt - 1e-6) { this.mk = pl; this.mi = 0; for (const t of this.tops) { const q = t.main.userData.scars; if (q) { q.reset(); this.past(t, specs); } } } this.mt = pl.t; const E = pl.ev; let n = 0;
+    for (; this.mi < E.length && E[this.mi].t <= pl.t && n < 40; this.mi++) { const e = E[this.mi]; if (e.type === 'hit' && e.peak > 25) { n++; this.mark(pl, e, e.a, specs); this.mark(pl, e, e.b, specs); } else if (e.type === 'chip') { const o = pl.bodies[e.a]?.owner ?? e.a, q = this.tops[o]?.main.userData.scars; if (q) q.chip(e.ia, true, Math.max(.25, e.h * 1e3)); } }
+    for (const t of this.tops) { const q = t.main.userData.scars; if (!q) continue; q.flush(); const h = t.hot, u = q.u.uHot.value; if (h && pl.t >= h.t && pl.t - h.t < .02) u.set(h.a, h.z, h.r, h.g * Math.exp(-(pl.t - h.t) / h.tau)); else u.w = 0; }
   }
-  // the softer metal smears onto the harder one
-  smear(i, frac, mg, color) { const u = this.tops[i]?.main.userData; if (!u || !(mg > .0008) || u.spec.blade.rim !== 'bare') return; const a = frac * TAU, r = u.def.c.R[Math.floor(frac * N) % N] * S, x = u.tex.image.getContext('2d'), c = new THREE.Color(color), l = Math.min(.12, .015 + mg * .9); x.strokeStyle = `rgba(${c.r ** .4545 * 255 | 0},${c.g ** .4545 * 255 | 0},${c.b ** .4545 * 255 | 0},${Math.min(.75, .15 + mg * 9)})`; x.lineWidth = .05; x.lineCap = 'round'; x.beginPath(); x.arc(0, 0, r - .02, a - l, a + l); x.stroke(); u.tex.needsUpdate = true; }
+  mark(pl, e, id, specs) {
+    const o = id < this.tops.length ? id : pl.bodies[id]?.owner; if (o == null || (pl.bodies[id]?.piece ?? 0) === 1) return; const T = this.tops[o], q = T?.main.userData.scars; if (!q) return; const other = specs[(id === e.a ? e.b : e.a) % 100] || specs[pl.bodies[id === e.a ? e.b : e.a]?.owner], p = pack(id === e.a ? e : { ...e, a: -1 }, id === e.a ? id : -2);
+    const c = other ? new THREE.Color(METALS[other.blade.metal].color).toArray().map(v => Math.min(255, v ** .4545 * 245)) : null; q.cut(unpack(p, c)); if (e.T > 900) T.hot = { t: e.t - e.ms * 1e-3, a: p[0] * TAU, z: q.u.uZ.value.x + p[1] / 10, r: Math.max(.03, p[3] / 10), g: Math.min(1, (e.T - 850) / 800), tau: 4e-4 + p[3] * p[3] * 2e-3 };
+  }
+  past(t) { const q = t.main.userData.scars, w = t.old; if (!q || !w) return; (w.m || []).forEach((m, i, l) => { if (m.length >= 9) q.cut(unpack(m, m[9] ? m[9].split(',').map(Number) : null), Math.min(1, (l.length - i) / 90)); }); q.flush(); }
   // The wall's ripples: the same twelve strip modes as the physics, rung by the last few impacts
   ripple(pl) {
     const w = this.ar.wall; if (!w || !this.uRip) return; const A = this.uRip.uWa.value, B = this.uRip.uWb.value; A.fill(0); B.fill(0); const H = Math.max(.012, w.top - (w.top - .04)), h = .002, D = 2.3e9 * h ** 3 / 10.4, rh = 1200 * h, m0 = rh * H * TAU * w.R / 4; let k = pl.evi;
@@ -311,7 +323,7 @@ export class Stage {
     const { r, cam, m, q } = this; if (!this.A) return; this.time += o.dt; const u = this.u; let n = 0;
     for (const b of sim.bodies) if (b.active && n < MAXT) { const s = b.s, d = b.def, h = (d.zlo + d.zhi) / 2 - d.zc; u.uP.value[n].set((s[0] + s[19] * h) * S, (s[1] + s[20] * h) * S, (s[2] + s[21] * h) * S, d.Rm * S); u.uAx.value[n].set(s[19], s[20], s[21]); u.uC.value[n].copy(this.tops[b.owner].col); n++; } u.uN.value = n;
     if (this.floorMesh && sim.spinFloor) this.floorMesh.rotation.z = 0;
-    for (const f of this.flash) f.intensity *= Math.exp(-(o.simDt || .001) * 90); this.sparks.step(o.simDt, this.ar, sim.g, cam, o.shutter); this.debris.step(o.simDt, this.ar, sim.g);
+    for (const f of this.flash) f.intensity *= Math.exp(-(o.simDt || .001) * 90); this.sparks.step(o.simDt, this.ar, sim.g, cam, o.shutter); this.debris.step(o.simDt, this.ar, sim.g); this.dust.step(o.simDt, this.ar, sim.g);
     { const v = cam.position, l = Math.hypot(v.x, v.y) + 1e-6; this.nearPlane.normal.set(v.x / l, v.y / l, 0); this.farPlane.normal.set(-v.x / l, -v.y / l, 0); }
     this.pose(sim, o.shutter * .5); this.trail.flush();
     // three.js only lets objects the camera can see cast shadows, so refresh the map with every layer on, into a throwaway target
@@ -401,6 +413,8 @@ class Sparks {
 class Debris {
   constructor(scene, max = 120) { this.max = max; this.i = 0; this.p = []; this.m = new THREE.InstancedMesh(new THREE.TetrahedronGeometry(1), new THREE.MeshStandardMaterial({ metalness: 1, roughness: .35 }), max); this.m.count = 0; this.m.frustumCulled = false; this.m.castShadow = true; this.m.layers.set(1); scene.add(this.m); this.o = new THREE.Object3D(); this.c = new THREE.Color(); }
   emit(p, v, h, color) { const n = 2 + Math.floor(Math.random() * 3), k = Math.min(1, 6 / (Math.hypot(...v) + .01)); for (let q = 0; q < n; q++) { const d = { x: [...p], v: [v[0] * k * .3 + Math.random() - .5, v[1] * k * .3 + Math.random() - .5, .4 + Math.random() * .8], r: [Math.random() * 6, Math.random() * 6, Math.random() * 6], w: 40 + Math.random() * 80, s: Math.max(.035, h * 100 * (.5 + Math.random() * .7)), c: color }; this.p[this.i++ % this.max] = d; } this.live = true; this.m.count = Math.min(this.max, this.p.length); }
+  // flecks scraped off by one hit, 0.05-0.25 mm, thrown along the slide and left lying in the dish
+  flecks(p, v, n, mm, color) { const k = Math.min(1, 4 / (Math.hypot(...v) + .01)); for (let q = 0; q < n; q++) this.p[this.i++ % this.max] = { x: [...p], v: [v[0] * k * (.2 + Math.random() * .4) + (Math.random() - .5) * .7, v[1] * k * (.2 + Math.random() * .4) + (Math.random() - .5) * .7, .1 + Math.random() * .6], r: [Math.random() * 6, Math.random() * 6, Math.random() * 6], w: 60 + Math.random() * 90, s: mm * .1 * (.4 + Math.random() * .9), c: color }; if (n) { this.live = true; this.m.count = Math.min(this.max, this.p.length); } }
   step(dt, ar, g) {
     if (!this.live || !ar) return; let mv = false; const f = [0, 0, 0]; this.p.forEach((d, i) => { if (d.w > 0) { mv = true; for (let q = 0; q < 3; q++) d.x[q] += d.v[q] * dt; d.v[2] -= g * dt; d.r[0] += d.w * dt; d.r[1] += d.w * .7 * dt; ar.floor(d.x[0], d.x[1], f); if (d.x[2] < f[0] + 2e-4) { d.x[2] = f[0] + 2e-4; d.v[2] = Math.abs(d.v[2]) * .35; d.v[0] *= .55; d.v[1] *= .55; d.w *= .5; if (Math.hypot(...d.v) < .06) d.w = 0; } } this.o.position.set(d.x[0] * S, d.x[1] * S, d.x[2] * S); this.o.rotation.set(...d.r); this.o.scale.set(d.s, d.s * .7, d.s * .35); this.o.updateMatrix(); this.m.setMatrixAt(i, this.o.matrix); this.m.setColorAt(i, this.c.set(d.c)); }); this.m.instanceMatrix.needsUpdate = true; if (this.m.instanceColor) this.m.instanceColor.needsUpdate = true; if (!mv) this.live = false;
   }

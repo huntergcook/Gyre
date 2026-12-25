@@ -8,6 +8,7 @@
 //   That is what makes a fast top skate and a flat tip drive itself round the bowl.
 import * as dm from './dmath.js';
 import { N } from './parts.js';
+import { solveModes } from './modes.js';
 export const RATE = 24000, DT = 1 / RATE;
 const TAU = Math.PI * 2, K8 = 8 / (3 * Math.PI);
 const AIR_NU = 1.5e-5;
@@ -73,6 +74,27 @@ export function makeBody(def0, id) {
 
 // Metal rubbing plastic fast softens its surface, so friction falls with speed towards 0.14 and no lower (Rabinowicz, Suh and Carignan 1978).
 // The 5 m/s at which half the drop has happened is an estimate.
+// ---- blades that bend ----
+// The lowest vibration shapes of the actual blade (24 beam slices) take part in every hit. Each mode is an oscillator with unit mass:
+// the contact force pushes it, its motion moves the rim at the contact, and whatever is still ringing when the blades part is energy the bounce has lost.
+const NM = 24, ga = new Float64Array(6), gb = new Float64Array(6), RING = { lead: 0.03, gold: 0.006, copper: 0.0035, magnesium: 0.004, zinc: 0.002 };
+function flexSet(d) {
+  const M = solveModes(d.spec.blade, d.spec.spin, null, 12, NM).filter(m => m.f < 26000).slice(0, 10), n = M.length; if (!n) return null; const o = { n, on: 0, w: new Float64Array(n), z: (RING[d.spec.blade.metal] || 0.0015) + 0.0007, S: new Float64Array(n * NM * 3), q: new Float64Array(n), v: new Float64Array(n), f: new Float64Array(n), i: 0, t: 0, dt: 0, C: new Float64Array(n * 3) };
+  M.forEach((m, k) => { o.w[k] = TAU * m.f; for (let i = 0; i < NM; i++) { o.S[(k * NM + i) * 3] = m.rad[i]; o.S[(k * NM + i) * 3 + 1] = m.tan[i]; o.S[(k * NM + i) * 3 + 2] = m.ax[i]; } }); return o;
+}
+function flexAt(b, ci, g) {                                 // rim displacement and velocity at contour sample ci, in world axes
+  const m = b.md, s = b.s, x = ci / N * NM, i = Math.floor(x), u = x - i, a = i % NM, e = (i + 1) % NM; m.a = a; m.e = e; m.u = u; m.c = b.c.cs[ci]; m.k = b.c.si[ci]; let r = 0, t = 0, z = 0, vr = 0, vt = 0, vz = 0;
+  if (m.on) for (let k = 0; k < m.n; k++) { const p = (k * NM + a) * 3, q = (k * NM + e) * 3, S = m.S, R = S[p] * (1 - u) + S[q] * u, T = S[p + 1] * (1 - u) + S[q + 1] * u, Z = S[p + 2] * (1 - u) + S[q + 2] * u; r += R * m.q[k]; t += T * m.q[k]; z += Z * m.q[k]; vr += R * m.v[k]; vt += T * m.v[k]; vz += Z * m.v[k]; }
+  const x1 = r * m.c - t * m.k, y1 = r * m.k + t * m.c, x2 = vr * m.c - vt * m.k, y2 = vr * m.k + vt * m.c; for (let k = 0; k < 3; k++) { g[k] = x1 * s[E1 + k] + y1 * s[E2 + k] + z * s[A + k]; g[3 + k] = x2 * s[E1 + k] + y2 * s[E2 + k] + vz * s[A + k]; }
+}
+function flexPush(b, fx, fy, fz) {
+  const m = b.md, s = b.s, x = fx * s[E1] + fy * s[E1 + 1] + fz * s[E1 + 2], y = fx * s[E2] + fy * s[E2 + 1] + fz * s[E2 + 2], z = fx * s[A] + fy * s[A + 1] + fz * s[A + 2], r = x * m.c + y * m.k, t = y * m.c - x * m.k, u = m.u, S = m.S; m.on = 1;
+  for (let k = 0; k < m.n; k++) { const p = (k * NM + m.a) * 3, q = (k * NM + m.e) * 3; m.f[k] += r * (S[p] * (1 - u) + S[q] * u) + t * (S[p + 1] * (1 - u) + S[q + 1] * u) + z * (S[p + 2] * (1 - u) + S[q + 2] * u); }
+}
+function flexStep(m, dt) {                                  // kick, then exact damped rotation, so any step size is stable
+  if (m.dt !== dt) { m.dt = dt; for (let k = 0; k < m.n; k++) { const a = m.w[k] * dt, e = dm.exp(-m.z * a); m.C[k * 3] = dm.cos(a) * e; m.C[k * 3 + 1] = dm.sin(a) * e; } } let E = 0;
+  for (let k = 0; k < m.n; k++) { const w = m.w[k], c = m.C[k * 3], s = m.C[k * 3 + 1], v = m.v[k] + m.f[k] * dt, q = m.q[k]; m.q[k] = c * q + s * v / w; m.v[k] = c * v - s * w * q; m.f[k] = 0; E += m.v[k] * m.v[k] + w * w * m.q[k] * m.q[k]; } m.E = E / 2; if (E < 1e-10) { m.on = 0; m.q.fill(0); m.v.fill(0); m.E = 0; }
+}
 export const hot = (m, v) => m > 0.14 ? 0.14 + (m - 0.14) / (1 + v * 0.2) : m;
 const p15 = x => x * Math.sqrt(x);
 let UID = 0;
@@ -82,7 +104,8 @@ export const FILMS = { clean: [1, 0], dusty: [.78, .25], damp: [1.18, .10], oile
 export const FILM_NAMES = { clean: 'Clean', dusty: 'Dusty', damp: 'Humid and tacky', oiled: 'Oily' };
 export const MODEL = {
   ks: 3e6,      // N/m, stiffness of one blade on its plastic core
-  loss: 0.74,   // restitution of that mounting alone
+  loss: 0.81,   // restitution of that mounting alone. What the blades lose to ringing is worked out separately (flex)
+  flex: 1,      // blades bend and ring under the hit. 0 makes them rigid
   seat: 0.08,   // rad, lean at which a flat tip's load has walked out to its edge. Fitted to filmed attacker speeds
   grip: 1,      // tip friction multiplier
   rail: 1,      // stiffness of the rail teeth, times 60 kN/m
@@ -131,6 +154,7 @@ export class Sim {
       d.cx += 1.8e-5 * k * g(); d.cy += 1.8e-5 * k * g();
     }
     const a0 = d.met ? (d.base === d.met && d.met.Tm === 654 ? 1.5e-4 : d.met.Kc < 15 ? 3e-5 : 5e-5) : 5e-5; b.cr = Float64Array.from({ length: n }, () => a0 * dm.exp(0.6 * g()) * Math.max(0.2, k)); b.R0 = C.R.slice(); b.Rm = Math.max(...C.R) + 1e-5;
+    if (d.ringM && this.model.flex > 0 && sp) b.md = flexSet(d);
     if (w) { for (let i = 0; i < N; i++) { C.R[i] += (w.dR[i] || 0) * 1e-6; b.hard[i] = w.hard[i] || 0; } for (let i = 0; i < N; i++) slope(C, i); b.Rm = Math.max(...C.R) + 1e-5; w.cr.forEach((v, i) => { if (i < n) b.cr[i] = v; }); b.tipV = w.tipV || 0; b.dentMax = w.max || 0; b.snaps = w.snaps || 0; b.chips = w.chips || 0; b.chipM = w.chipM || 0; for (const q of w.shed || []) this.lose(b, ...q, true); }
   }
   wornState(b) { return { dR: Array.from(b.c.R, (v, i) => Math.round((v - b.R0[i]) * 1e6)), hard: Array.from(b.hard, v => Math.round(v)), cr: Array.from(b.cr), tipV: b.tipV, shed: b.shed, max: b.dentMax, snaps: b.snaps, chips: b.chips, chipM: b.chipM }; }
@@ -382,13 +406,16 @@ export class Sim {
     if (dx * dx + dy * dy + dz * dz > rr * rr) return;
     for (let i = 0; i < 8; i++) c[i] = 0;
     this.probe(a, b, 1); this.probe(b, a, -1);            // normal points from b to a
-    if (c[0] === 0) return;
+    if (c[0] === 0) return; const fa = a.md, fb = b.md; if (fa) flexAt(a, ci[0], ga); if (fb) flexAt(b, ci[1], gb);
     const iw = 1 / c[0], px = c[1] * iw, py = c[2] * iw, pz = c[3] * iw; let nl = Math.sqrt(c[4] * c[4] + c[5] * c[5] + c[6] * c[6]); if (nl < 1e-12) return;
-    const nx = c[4] / nl, ny = c[5] / nl, nz = c[6] / nl, dep = Math.min(c[7], 0.004); if (!this.entering(a.id * 16 + b.id, dep)) return;
+    const nx = c[4] / nl, ny = c[5] / nl, nz = c[6] / nl, dep0 = Math.min(c[7], 0.004); if (!this.entering(a.id * 16 + b.id, dep0)) return;
+    // the blades have bent out of each other's way a little
+    const dep = Math.max(0, dep0 - (fa ? ga[0] * nx + ga[1] * ny + ga[2] * nz : 0) + (fb ? gb[0] * nx + gb[1] * ny + gb[2] * nz : 0));
     const ax = px - s[X], ay = py - s[X + 1], az = pz - s[X + 2], bx = px - q[X], by = py - q[X + 1], bz = pz - q[X + 2];
     let vx = s[V] + s[W + 1] * az - s[W + 2] * ay - (q[V] + q[W + 1] * bz - q[W + 2] * by);
     let vy = s[V + 1] + s[W + 2] * ax - s[W] * az - (q[V + 1] + q[W + 2] * bx - q[W] * bz);
     let vz = s[V + 2] + s[W] * ay - s[W + 1] * ax - (q[V + 2] + q[W] * by - q[W + 1] * bx);
+    if (fa) { vx += ga[3]; vy += ga[4]; vz += ga[5]; } if (fb) { vx -= gb[3]; vy -= gb[4]; vz -= gb[5]; }
     const vn = vx * nx + vy * ny + vz * nz;
     // effective masses along the normal and the tangent, including rotation about each axis
     const an = ax * ny - ay * nx, bn = bx * ny - by * nx, at = ax * nx + ay * ny, bt = bx * nx + by * ny;
@@ -413,6 +440,7 @@ export class Sim {
       const tl = Math.abs((s[A] - q[A]) * nx + (s[A + 1] - q[A + 1]) * ny + (s[A + 2] - q[A + 2]) * nz) + 1e-4, th = Math.min(a.def.zhi - a.def.zlo, b.def.zhi - b.def.zlo); t.h = Math.min(th, (t.dp + Fn * M.Ch) / tl) / 2 + 0.0002;
     }
     const fx = Fn * nx - Ft * vx, fy = Fn * ny - Ft * vy, fz = Fn * nz - Ft * vz;
+    if (fa) flexPush(a, fx, fy, fz); if (fb) flexPush(b, -fx, -fy, -fz);
     const wa = this.push(a, px, py, pz, fx, fy, fz) * this.dt; a.bladeT += c[15];
     const wb = this.push(b, px, py, pz, -fx, -fy, -fz) * this.dt; b.bladeT += c[15];
     a.loss[2] -= wa; b.loss[2] -= wb; a.dealt -= wb; b.dealt -= wa;
@@ -450,7 +478,7 @@ export class Sim {
     this.events.push({ type: 'snap', t: this.t, a: b.id, p: t.p, v: t.v, n: t.nrm, m: ms, h: 0.004, ia: where });
   }
   chip(b, t, where) {
-    const m = b.def.mat, h = t.h, rp = dm.ip(m.Kc / m.sy, 2) / (2 * Math.PI); if (!(h > 0) || rp > h || t.peak < 9.3e6 * m.Kc * h * Math.sqrt(h)) return;
+    const m = b.def.mat, h = Math.max(t.h, 5e-4), rp = dm.ip(m.Kc / m.sy, 2) / (2 * Math.PI); if (!(t.h > 0) || m !== b.def.met || m.Kc > 15 || rp > h || t.peak < 9.3e6 * m.Kc * h * Math.sqrt(h)) return;
     const C = b.c, i0 = Math.round(where * N), da = b.def.Rm * TAU / N, w = Math.min(30, 2.5 * h / da), th = b.def.zhi - b.def.zlo, dep = 0.7 * h * Math.min(1, 3 * h / th), W = Math.ceil(w), ms = 2 * h * h * h * m.rho;
     for (let q = -W; q <= W; q++) { const j = (i0 + q + 2 * N) % N, k = Math.max(0, 1 - q * q / (w * w)) * dep; C.R[j] = Math.max(b.def.c.R[j] - 0.003, C.R[j] - k); b.hard[j] = 0; b.dent += k / N; } for (let q = -W - 1; q <= W + 1; q++) slope(C, (i0 + q + 2 * N) % N);
     b.chipM += ms; b.chips++; this.lose(b, ms, C.R[(i0 + N) % N], where * TAU); this.events.push({ type: 'chip', t: this.t, a: b.id, p: t.p, v: t.v, n: t.nrm, m: ms, h, ia: where });
@@ -459,12 +487,12 @@ export class Sim {
     let t = this.pairs[key]; if (!t) t = this.pairs[key] = blank(false); if (!t.on) t.tr = 0;
     if (!t.on) { t.on = true; t.J = 0; t.peak = 0; t.E = 0; t.d = 0; t.wave = this.record && b ? [] : null; t.n0 = this.n; t.a = a.id; t.b = b ? b.id : -1; t.vn = Math.abs(vn); }
     t.J += Fn * this.dt; t.E += pow * this.dt; t.last = this.n; t.d += this.dt; if (t.wave && t.wave.length < 600) t.wave.push(Fn, pow);
-    if (Fn > t.peak) { t.peak = Fn; t.p = [px, py, pz]; t.nrm = [nx, ny, nz]; t.v = [vx, vy, vz]; if (b) { t.pa = ci[0] / N; t.pb = ci[1] / N; } }
+    if (Fn > t.peak) { t.peak = Fn; t.p = [px, py, pz]; t.nrm = [nx, ny, nz]; t.v = [vx, vy, vz]; if (b) { t.pa = ci[0] / N; t.pb = ci[1] / N; const s = a.s, q = b.s; t.za = (px - s[X]) * s[A] + (py - s[X + 1]) * s[A + 1] + (pz - s[X + 2]) * s[A + 2] + a.def.zc - a.def.zlo; t.zb = (px - q[X]) * q[A] + (py - q[X + 1]) * q[A + 1] + (pz - q[X + 2]) * q[A + 2] + b.def.zc - b.def.zlo; t.xa = (vx * s[A] + vy * s[A + 1] + vz * s[A + 2]) / 2; t.xb = -(vx * q[A] + vy * q[A + 1] + vz * q[A + 2]) / 2; } }
   }
   flush() {                                               // turn finished touches into events
     for (const k in this.pairs) {
       const t = this.pairs[k]; if (!t.on || (this.n - t.last < 3 && this.n - t.n0 < 72)) continue;
-      t.on = false; let dent = 0; if (t.la && this.n - t.last >= 3) { const A = this.bodies[t.a], B = this.bodies[t.b], M = this.law(A.def, B.def); dent = Math.max(this.emboss(A, t.va, t.la, M.kp, M.soft ? 1 : 0.5), this.emboss(B, t.vb, t.lb, M.kp, M.soft ? 1 : 0.5)); if (t.p) {
+      t.on = false; let dent = 0; if (t.la && this.n - t.last >= 3) { const A = this.bodies[t.a], B = this.bodies[t.b], M = this.law(A.def, B.def); t.da = this.emboss(A, t.va, t.la, M.kp, M.soft ? 1 : 0.5); t.db = this.emboss(B, t.vb, t.lb, M.kp, M.soft ? 1 : 0.5); dent = Math.max(t.da, t.db); t.w = Math.sqrt(t.peak / (Math.PI * M.pc)) * 1e3; if (t.p) {
           this.chip(A, t, t.pa); this.chip(B, t, t.pb); this.fatigue(A, t, t.pa); this.fatigue(B, t, t.pb);
           for (const q of [A, B]) if (q.def.ringM) q.warm += (t.E + t.Wp) / 2 / (q.def.ringM * q.def.met.cp);
           // adhesive transfer (Archard, k = 1e-3): the softer metal smears onto the harder one
@@ -473,7 +501,7 @@ export class Sim {
       if (t.peak < 4) continue;
       const a = this.bodies[t.a], b = t.b >= 0 ? this.bodies[t.b] : null;
       if (b && t.peak > 40) { a.hits++; b.hits++; if (t.peak > a.peakHit) a.peakHit = t.peak; if (t.peak > b.peakHit) b.peakHit = t.peak; }
-      this.events.push({ type: b ? 'hit' : 'wall', t: this.t, a: t.a, b: t.b, J: t.J, peak: t.peak, E: t.E, p: t.p, n: t.nrm, v: t.v, ms: t.d * 1e3, wave: t.wave, dent: dent * 1e6, tr: (t.tr || 0) * 1e6, trA: t.trA, T: 293 + (t.Tpk || 0), Wp: t.Wp || 0, ia: t.pa, ib: t.pb, metal: b ? !(a.def.rubber || b.def.rubber) : false });
+      const sl = q => -q.spin * q.def.Rm * t.d * 1e3; this.events.push({ type: b ? 'hit' : 'wall', t: this.t, a: t.a, b: t.b, J: t.J, peak: t.peak, E: t.E, p: t.p, n: t.nrm, v: t.v, ms: t.d * 1e3, wave: t.wave, dent: dent * 1e6, ...(b ? { da: (t.da || 0) * 1e6, db: (t.db || 0) * 1e6, w: t.w || 0.05, za: t.za * 1e3, zb: t.zb * 1e3, sa: sl(a), sb: sl(b), xa: t.xa * t.d * 1e3, xb: t.xb * t.d * 1e3 } : null), tr: (t.tr || 0) * 1e6, trA: t.trA, T: 293 + (t.Tpk || 0), Wp: t.Wp || 0, ia: t.pa, ib: t.pb, metal: b ? !(a.def.rubber || b.def.rubber) : false });
     }
   }
   // One 1/24000 s tick. While two blades are within reach of each other the tick is cut into six (144 kHz):
@@ -525,6 +553,7 @@ export class Sim {
     for (let i = 0; i < B.length; i++) if (B[i].active) for (let j = i + 1; j < B.length; j++) if (B[j].active) this.pair(B[i], B[j]);
     for (let i = 0; i < B.length; i++) {
       const b = B[i]; if (!b.active) continue; const s = b.s, d = b.def, im = b.im * dt;
+      if (b.md && b.md.on) flexStep(b.md, dt);
       // air: rotating disc, laminar skin friction plus form drag from the lobes
       const sp = b.spin, as = Math.abs(sp), R = d.Rm;
       if (as > 1) { const Re = as * R * R / AIR_NU, sq = Math.sqrt(Re), G = d.G || 0.5,
@@ -664,7 +693,7 @@ export function makeArena(cfg) {
   const posts = []; if (gap) for (const g of gap) for (let k = 0; k < 2; k++) { const a = g[0] + k * g[1] + (k ? 1 : -1) * 0.004 / R, q = polar(a, R + 0.004); posts.push([dm.cos(a) * q, dm.sin(a) * q]); }
   const railR = { ridge: 0.121, dish: 0.122, crater: 0.118, flat: 0.112 }[cfg.floor];
   // A clear dome resting on the wall, with a round launch opening. Height above the wall: H (1 - (rho / R)^2).
-  const lid = !open && cfg.lid ? { clip: cfg.clip ?? 12, H: (cfg.dome ?? 34) * 1e-3, ro: Math.min(R * 0.9, (cfg.hole ?? 170) * 5e-4), zt: hR + cfg.wall * 1e-3 } : null; if (lid) lid.z = r => lid.zt + lid.H * (1 - r * r / (R * R)), lid.zo = lid.z(lid.ro);
+  const lid = !open && cfg.lid ? { clip: cfg.clip ?? 25, H: (cfg.dome ?? 34) * 1e-3, ro: Math.min(R * 0.9, (cfg.hole ?? 170) * 5e-4), zt: hR + cfg.wall * 1e-3 } : null; if (lid) lid.z = r => lid.zt + lid.H * (1 - r * r / (R * R)), lid.zo = lid.z(lid.ro);
   const rail = cfg.rail ? { R: railR, h: 0.005, gap: gap ? [[(-90 - (15 + 19 * (cfg.mouth ?? 1))) * deg, (30 + 38 * (cfg.mouth ?? 1)) * deg]] : null, guides: [] } : null;
   // where the rail stops for the main exit, two low dividers run out from its ends to the exit posts, so the outer shelf isn't a racetrack
   if (rail && gap) { const g = rail.gap[0], q = gap[0]; for (const [a, k] of [[g[0], 0], [g[0] + g[1], 1]]) { const r = polar(a, railR), P = posts[k]; rail.guides.push([dm.cos(a) * r, dm.sin(a) * r, P[0], P[1]]); } }

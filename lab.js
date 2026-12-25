@@ -38,6 +38,10 @@ export function validate(id) { return CHECKS[id](); }
 const S = i => clone(PRESETS[i]), row = (name, theory, got, unit, note, tol = 0.03) => ({ name, theory, got, unit, note, err: Math.abs(got - theory) / (Math.abs(theory) || 1), pass: Math.abs(got - theory) <= tol * (Math.abs(theory) || 1) });
 const wrap = k => k > Math.PI ? k - TAU : k < -Math.PI ? k + TAU : k;
 export const CHECKS = {
+  flexing() {                                               // no friction, no denting, no damping: closing energy = rebound energy + ringing
+    const sp = S(2); sp.blade.metal = 'lead'; sp.blade.depth = 1e-3; const d = build(sp), D = { ...d, mat: { ...d.mat, sy: 1e5 } }, s = new Sim([D, D], FREE, { g: 0, rho: 0, mu: 1e-9, fid: 4, flaws: 0, model: { loss: 0.9999 } }); s.launch(0, { rpm: 0, x: -0.026, y: 0, z: 1, vx: 1 }); s.launch(1, { rpm: 0, x: 0.026, y: 0, z: 1, vx: -1 }); for (const b of s.bodies) if (b.md) b.md.z = 0; const e0 = s.energy() - s.bodies.reduce((a, b) => a + b.def.m * 0, 0); s.run(2400);
+    return row('Energy shared with a ringing lead blade', e0 * 1e3, (s.energy() + s.bodies.reduce((a, b) => a + (b.md?.E || 0), 0)) * 1e3, 'mJ', 'Head-on elastic hit: motion plus vibration, before and after', 0.02);
+  },
   ringing() {                                               // reference: 20,448-unknown quadratic solid elements, same outline and metal
     const m = solveModes(S(2).blade, 1); return row('Lowest ringing tone, Halo in zinc', 5.06, m[0].f / 1e3, 'kHz', '3D solid finite-element model of the same shape', 0.05);
   },
@@ -68,7 +72,7 @@ export const CHECKS = {
     return row('Topple threshold', th, (a + b) / 2, 'rpm', 'Sleeping-top criterion w = 2 sqrt(m g l It) / Ia, for a perfectly balanced top', 0.05);
   },
   bounce() {
-    const sp = S(2); sp.blade.depth = 1e-3; const d = build(sp), s = new Sim([d, d], FREE, { g: 0, rho: 0, mu: 1e-9, fid: 4, model: { loss: 0.999 } }), M = contactModel(d.mat, d.mat, { ...MODEL, loss: 0.999 }), h = (d.zlo + d.zhi) / 2 - d.zc;
+    const sp = S(2); sp.blade.depth = 1e-3; const d = build(sp), s = new Sim([d, d], FREE, { g: 0, rho: 0, mu: 1e-9, fid: 4, model: { loss: 0.999, flex: 0 } }), M = contactModel(d.mat, d.mat, { ...MODEL, loss: 0.999 }), h = (d.zlo + d.zhi) / 2 - d.zc;
     s.launch(0, { rpm: 0, x: -0.026, y: 0, z: 1, vx: 1 }); s.launch(1, { rpm: 0, x: 0.026, y: 0, z: 1, vx: -1 }); s.run(2400); const e = (s.bodies[1].s[3] - s.bodies[0].s[3]) / 2, wy = s.bodies[1].s[23], r = (s.bodies[1].s[3] + Math.abs(wy * h) - (s.bodies[0].s[3] - Math.abs(wy * h))) / 2;
     return row('Rebound of yielding metal', M.e, r, '', 'e = sqrt(1 - C plastic / C total), mounting loss switched off', 0.02);
   },
@@ -83,7 +87,7 @@ export const CHECKS = {
     return row('Angular momentum through a clash', a * 1e3, L() * 1e3, 'mN m s', 'Orbital plus spin, about a fixed point', 1e-6);
   },
   hardening() {                                             // same spot, same speed, twice: the second hit must not dent
-    const sp = S(2); sp.blade.depth = 1e-3; const d = build(sp), s = new Sim([d, d], FREE, { g: 0, rho: 0, mu: 1e-9, fid: 4, model: { loss: 0.999 } }), hit = () => { s.launch(0, { rpm: 0, x: -0.026, y: 0, z: 1, vx: 1 }); s.launch(1, { rpm: 0, x: 0.026, y: 0, z: 1, vx: -1 }); s.run(2400); const h = (d.zlo + d.zhi) / 2 - d.zc, [a, b] = s.bodies; return (b.s[3] - a.s[3]) / 2 + Math.abs(b.s[23] * h); };
+    const sp = S(2); sp.blade.depth = 1e-3; const d = build(sp), s = new Sim([d, d], FREE, { g: 0, rho: 0, mu: 1e-9, fid: 4, model: { loss: 0.999, flex: 0 } }), hit = () => { s.launch(0, { rpm: 0, x: -0.026, y: 0, z: 1, vx: 1 }); s.launch(1, { rpm: 0, x: 0.026, y: 0, z: 1, vx: -1 }); s.run(2400); const h = (d.zlo + d.zhi) / 2 - d.zc, [a, b] = s.bodies; return (b.s[3] - a.s[3]) / 2 + Math.abs(b.s[23] * h); };
     hit(); return row('Second hit on the same spot', 0.999, hit(), '', 'Work-hardened metal stays elastic below its last peak force', 0.03);
   },
   orbit() {
