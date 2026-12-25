@@ -1,0 +1,4 @@
+// random tops, because that is what people will mostly battle with
+import { build, clone, PRESETS, launcherRpm } from '../parts.js'; import { Sim, makeArena, rng, openers, ARENA_PRESETS } from '../physics.js'; import { randomTop } from '../random.js';
+const c=JSON.parse(process.argv[2]),K=+process.argv[3],H={},tm=[];for(let k=0;k<K;k++){const r=rng(k*31+7),T=[randomTop(PRESETS[0],{},r),randomTop(PRESETS[4],{},r)],D=T.map(t=>build(t)),s=new Sim(D,makeArena({...ARENA_PRESETS.overdrive,...c}),{seed:k});openers(2,s.arena,r).forEach((o,q)=>s.launch(q,{...o,rpm:launcherRpm(D[q],9400)}));while(!s.over&&s.t<30){s.run(240);s.events.length=0}const h=s.over?.how||'>30 s';H[h]=(H[h]||0)+1;tm.push(s.t)}
+console.log(JSON.stringify(c),K,JSON.stringify(H),'median',tm.sort((a,b)=>a-b)[K>>1].toFixed(1),'quartiles',tm[K>>2].toFixed(1),tm[K*3>>2].toFixed(1))

@@ -1,0 +1,52 @@
+# Gyre
+
+Battling spinning tops in the browser, built on a serious physics simulator.
+
+**Play:** https://huntergcook.github.io/Gyre/
+
+Pick a metal, hit Randomize, and battle. Or build a top from scratch: 13 metals, blade shape, moulded plastic trim, core and tip. Battles are computed ahead of the picture, so you can scrub, replay and slow them to 1/100 speed.
+
+## Run it locally
+
+No build step. Serve the folder and open it:
+
+```
+python3 -m http.server 8000
+```
+
+Three.js loads from jsDelivr, so the first visit needs an internet connection. Path-traced photos need a real GPU.
+
+## What is simulated
+
+- **Motion:** six degrees of freedom per top at 24 kHz, 144 kHz in contact. Free spinning is solved exactly.
+- **Contact:** elastic flattening, permanent dents, work hardening, burrs, chipping, cracks, flash heating and metal transfer.
+- **Arena:** dish, toothed rail, flexible walls, a clear domed lid with a launch opening, and a stadium that slides on the table.
+- **Launch:** a hand pulling a rack or cord, with human scatter.
+- **Sound:** no samples. Pitches come from a vibration solve of each blade's outline.
+
+## Check it
+
+```
+npm run check                                   # 15 cases against theory
+node tools/lid.mjs                              # throws 360 tops at the lid
+node tools/finishes.mjs '{}' 80                 # how battles between random tops end
+node tools/battle.mjs 4 overdrive               # round robin of the classic designs
+```
+
+## What to trust
+
+The mechanics match theory, and solo spin times, round lengths and blade tones land in the range hobbyists have measured on real tops. Known gaps: attackers travel faster than filmed ones, and lock strength, casting flaws, floor films, joint play and air swirl are estimates. The Lab tab has the full list, the assumptions you can change, and tools for matching the model to a top you own.
+
+## Files
+
+| File | Job |
+| --- | --- |
+| `physics.js` | engine and arenas |
+| `parts.js`, `trim.js`, `random.js` | metals, parts, plastic, randomizer |
+| `baker.js`, `player.js`, `worker.js` | compute a battle ahead, then play it back |
+| `modes.js`, `audio.js`, `acoustics.js` | blade vibration, sound, recording analysis |
+| `render.js`, `trace.js` | drawing and path-traced photos |
+| `lab.js`, `study.js` | experiments, theory checks, stored results |
+| `main.js`, `app.css`, `index.html` | interface |
+
+An independent project. Not affiliated with any toy maker.

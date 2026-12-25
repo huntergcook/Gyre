@@ -1,0 +1,92 @@
+// Sound. Nothing here is a recorded sample. The engine's contact forces, one channel per top plus walls and floor,
+// shake models of the parts that really radiate:
+//   blades   thick-ring bending modes, in and out of plane, from the blade's own metal and section
+//   cores    short, heavily damped plastic knocks
+//   stadium  clamped-plate modes of the 2 mm plastic dish, plus cantilever modes of the wall panels
+//   air      lobe chopping and turbulence at the rim
+// A blade is heard while it spins, so each bending mode splits into a pair, f +- n * spin rate, which beat together.
+import { METALS } from './parts.js';
+export const ROOMS = { room: { name: 'Small room', s: 1, t: .16, wet: .55 }, dead: { name: 'Carpeted bedroom', s: .8, t: .06, wet: .3 }, garage: { name: 'Garage', s: 2.2, t: .5, wet: .7 }, hall: { name: 'Tournament hall', s: 5, t: 1.3, wet: .5 }, out: { name: 'Outdoors', s: 1, t: 0, wet: 0 } };      // size, 1/e decay time in s, level
+const LOSS = { abs: .05, magnesium: .008, aluminium: .003, titanium: .003, zinc: .004, steel: .0022, brass: .003, copper: .007, lead: .06, carbide: .0015, tungsten: .004, uranium: .008, gold: .012, osmium: .003 };
+const TAU = 2 * Math.PI, PLATE = [[1, 1], [2.08, .8], [3.41, .9], [3.89, .6], [5, .8], [5.95, .55], [6.82, .7], [8.26, .5], [8.72, .6], [10.4, .5], [12.8, .45], [15.1, .4], [18.6, .33], [23.5, .26]];
+export function ringModes(b) {                                // [frequency Hz, circumferential order, weight]
+  const m = METALS[b.metal], ro = b.R * 1e-3, ri = b.inner * 1e-3, R = (ro + ri) / 2, w = ro - ri - b.depth * .3e-3, t = b.thick * 1e-3, c = Math.sqrt(m.E * 1e9 / m.rho) * .82, o = [];      // .82: windows cost more stiffness than mass
+  for (const n of [2, 3, 4]) for (const [h, ip] of [[w, 1], [t, 0]]) { const k = n * (n * n - 1) / Math.sqrt(n * n + (ip ? 1 : 1 + m.nu)), f = k * h / (Math.sqrt(12) * R * R) * c / TAU / Math.sqrt(1 + 1.1 * (n * n - 1) * (h / R) ** 2); o.push([f, n, (ip ? 1 : .55) / (n - 1)]); }      // last factor: shear and rotary inertia of a thick ring
+  return o.sort((a, c) => a[0] - c[0]);
+}
+class Mode {
+  constructor(f, q, g, fs, n = 0) { this.f = f; this.q = q; this.g = g; this.n = n; this.fs = fs; this.y1 = this.y2 = 0; this.set(f, q); }
+  set(f, q = this.q, k = 1) { const w = TAU * Math.min(f, this.fs * .46) / this.fs, r = Math.exp(-w / (2 * q)); this.a1 = 2 * r * Math.cos(w); this.a2 = -r * r; this.b = f > this.fs * .45 ? 0 : this.g * k * Math.sin(w); }
+  run(x, o, n) { let { y1, y2 } = this; const { a1, a2, b } = this; for (let i = 0; i < n; i++) { const y = a1 * y1 + a2 * y2 + b * x[i]; y2 = y1; y1 = y; o[i] += y; } this.y1 = Math.abs(y1) < 1e-9 ? 0 : y1; this.y2 = Math.abs(y2) < 1e-9 ? 0 : y2; }
+}
+export class Sound {
+  constructor() { this.on = false; this.vol = .8; this.tops = []; this.room = 'room'; this.hrtf = false; this.solved = null; }
+  start() {
+    if (this.ctx) { this.ctx.resume(); this.on = true; return; }
+    try {
+      const c = this.ctx = new (window.AudioContext || window.webkitAudioContext)(); this.fs = c.sampleRate; const g = this.g = c.createGain(), k = c.createDynamicsCompressor(); k.threshold.value = -10; k.ratio.value = 3; k.attack.value = .002; k.release.value = .12;
+      // a small room: a handful of early reflections, then a short decay that loses its highs first
+      this.bus = c.createGain(); const rv = c.createConvolver();
+      rv.normalize = false; const wet = this.wet = c.createGain(); this.rv = rv; this.setRoom(this.room); { const hs = c.createBiquadFilter(), pk = c.createBiquadFilter(); hs.type = 'highshelf'; hs.frequency.value = 4500; pk.type = 'peaking'; pk.frequency.value = 480; pk.Q.value = 1.4; this.lf = [hs, pk]; this.pre = this.bus; this.bus = c.createGain(); this.pre.connect(hs); hs.connect(pk); pk.connect(this.bus); this.lid(this.lidOn); } this.bus.connect(g); this.bus.connect(rv); rv.connect(wet); wet.connect(g); g.gain.value = this.vol; g.connect(k); k.connect(c.destination); this.at = 0; this.on = true; if (this.specs) this.setup(this.specs, this.arena);
+    } catch { this.on = false; }
+  }
+  setRoom(k) { this.room = k; if (!this.ctx) return; const q = ROOMS[k], fs = this.fs, L = Math.max(64, Math.round(fs * Math.min(2.6, q.t * 3.4 + .03 * q.s))), ir = this.ctx.createBuffer(2, L, fs); for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); let lp = 0; if (q.t) for (let i = 0; i < L; i++) { const t = i / fs, a = .06 + .8 * Math.exp(-t * 2.2 / q.t); lp += ((Math.random() * 2 - 1) - lp) * a; d[i] = i < fs * .012 * q.s ? 0 : lp * Math.exp(-t / (q.t * .57)) * .16 / Math.sqrt(q.s); } for (const [ms, v] of c ? [[2.1, .42], [6.4, .3], [9.8, -.24], [15.3, .2]] : [[2.6, .4], [5.7, -.32], [11.2, .22], [13.9, .2]]) { const i = Math.round(ms * q.s * fs / 1000); if (i < L) d[i] += v / Math.sqrt(q.s); } } this.rv.buffer = ir; this.wet.gain.value = q.wet; }
+  setup(specs, arena) {
+    this.specs = specs; this.arena = arena; if (!this.fs) return; const fs = this.fs, rnd = i => { const x = Math.sin(i * 91.7) * 4375.5; return x - Math.floor(x); };
+    this.tops = specs.map((s, i) => {
+      const b = s.blade, m = METALS[b.metal], eta = (LOSS[b.metal] || .01) + .0014 + (b.rim === 'rubber' ? .10 : b.rim === 'nylon' ? .03 : 0), mass = (b.R ** 2 - b.inner ** 2) * Math.PI * b.thick * m.rho * (b.fill ?? .78) * 1e-9, g = .05 / mass * .62, free = LOSS[b.metal] + .0015, ring = [];
+      const sv = this.solved && this.solved[i], add = (f, n, w, sg, sh) => { const o = new Mode(f, 1 / eta, w * g * f / (f + 1800) * .00032, fs, sg * n); o.f0 = f; o.free = 1 / free; o.held = 1 / eta; o.sh = sh; o.k = 1; ring.push(o); };
+      if (sv) for (const m of sv) { if (m.f > 17000) continue; const a = m.plane ? m.rad : m.ax; let s2 = 0; for (const v of a) s2 += v * v; const rm = Math.sqrt(s2 / a.length) || 1, sh = Float32Array.from(a, v => Math.min(2, Math.abs(v) / rm)); for (const sg of [-1, 1]) add(m.f, m.n, (m.plane ? 1 : .55) / Math.max(1, m.n - 1) * .6, sg, sh); }
+      else ringModes(b).forEach(([f, n, w]) => { for (const sg of [-1, 1]) add(f * (1 + sg * .0035), n, w, sg, null); });
+      const body = [[1150, 9, .000060], [1980, 11, .000052], [3150, 12, .000040]].map(([f, q, a]) => new Mode(f * (.94 + .12 * rnd(i + 3)), q, a, fs)); return { ring, body, lp: 0, nz: 0, ph: 0, bp1: 0, bp2: 0, pan: [.7, .7], lobes: Math.max(1, Math.round(b.lobes)), depth: b.depth, R: b.R * 1e-3 };
+    });
+    const R = ({ ridge: .176, dish: .165, crater: .165, flat: .14 }[arena?.floor] || .17), f0 = 49 * (.17 / R) ** 2 * (1 + .25 * (arena?.depth ?? 1)), H = (arena?.wall || 0) * 1e-3;      // curvature stiffens the dish a little
+    this.dish = PLATE.map(([k, a], i) => new Mode(f0 * k * (.98 + .04 * rnd(i)), 15 + 8 * rnd(i + 9), a * .000016, fs)); const fw = H ? .56 * .87 / (H * H) : 0; this.panel = H ? [[1, 1], [2.3, .6], [6.27, .5], [9.1, .3]].map(([k, a], i) => new Mode(fw * k, 13 + i, a * .000034, fs)) : [];
+    this.noise = new Float32Array(1 << 16); let p = 0; for (let i = 0; i < this.noise.length; i++) this.noise[i] = Math.random() * 2 - 1; this.np = 0; this.sc = 0;
+  }
+  // synthesise n samples starting at recorded time t; returns stereo arrays
+  render(pl, t, n, speed, pan, parts) {
+    const fs = this.fs, L = new Float32Array(n), R = new Float32Array(n), x = new Float32Array(n), ex = new Float32Array(n), m = new Float32Array(n), N = this.noise, mask = N.length - 1, nt = this.tops.length, k0 = nt > 2 ? Math.sqrt(2 / nt) : 1;
+    const put = (g, src) => { for (let i = 0; i < n; i++) { L[i] += src[i] * g[0]; R[i] += src[i] * g[1]; } };
+    for (let q = 0; q < nt; q++) {
+      const T = this.tops[q], b = pl && pl.bodies.find(y => y.owner === q && y.piece !== 1 && y.active), hot = pl && speed > 0 && pl.audio(q, t, n, speed / fs, x); m.fill(0); const sp = b ? Math.abs(b.spin) * speed : 0, loose = b && b.piece === 0; if (pan && b) T.pan = pan(b);
+      if (pl && pl.lastHit) { const at = pl.lastHit(q, t + n / fs * speed); if (at != null) for (const o of T.ring) if (o.sh) o.k = .25 + .75 * o.sh[Math.floor(at * o.sh.length) % o.sh.length]; }      // a hit on a node of a mode barely excites it
+      for (const o of T.ring) o.set(o.f0 + o.n * sp / TAU, loose ? o.free : o.held, o.k);
+      if (hot) {
+        // sliding asperities roughen the force; the change of force itself is the click of a body being jerked
+        let pr = T.lp; for (let i = 0; i < n; i++) { const F = x[i]; ex[i] = F * (1 + .28 * N[(this.np + i * 3) & mask]); m[i] += (F - pr) * .00030; pr = F; } T.lp = pr;
+      } else ex.fill(0);
+      for (const o of T.ring) o.run(ex, m, n); for (const o of T.body) o.run(ex, m, n);
+      if (sp > 20) {                                          // air: turbulence shed by the notches, chopped once per lobe
+        const v = sp * T.R, a = Math.min(1.6, v / 25) ** 2.6 * (.016 + .012 * Math.min(3, T.depth)), fc = Math.min(5200, .2 * v / Math.max(.0012, T.depth * 1e-3)), g = 2 * Math.sin(Math.PI * Math.min(.2, fc / fs)), dp = sp * T.lobes / TAU / fs, ch = .25 + .2 * Math.min(3, T.depth); let { bp1, bp2, ph } = T;
+        for (let i = 0; i < n; i++) { ph += dp; if (ph > 1) ph -= 1; const h = N[(this.np + i + q * 9973) & mask] - bp2 - .9 * bp1; bp1 += g * h; bp2 += g * bp1; const s = Math.sin(TAU * ph); m[i] += a * (bp1 * (1 + ch * s) + .10 * ch * (s + .4 * s * s)); } Object.assign(T, { bp1, bp2, ph });
+      }
+      const sl = b && b.piece == null ? Math.min(3, (b.slip || 0)) * speed : 0; if (sl > .02) { const a = .0045 * sl, c = Math.min(.8, .08 + sl * .2); let z = T.nz; for (let i = 0; i < n; i++) { z += (N[(this.np + i * 5 + q * 331) & mask] - z) * c; m[i] += a * z; } T.nz = z; }      // tip rubbing on plastic
+      if (parts) { const g = Math.hypot(...T.pan) * k0; parts.push(Float32Array.from(m, v => Math.tanh(v * g * GAIN))); } else put([T.pan[0] * k0, T.pan[1] * k0], m);
+    }
+    m.fill(0); const w = pl && speed > 0 && pl.audio(nt, t, n, speed / fs, x); if (!w) x.fill(0); for (const o of this.panel) o.run(x, m, n); if (w) for (let i = 0; i < n; i++) x[i] *= .35;
+    const f = pl && speed > 0 && pl.audio(nt + 1, t, n, speed / fs, ex); if (f) for (let i = 0; i < n; i++) x[i] += ex[i]; for (const o of this.dish) o.run(x, m, n); if (parts) parts.push(Float32Array.from(m, v => Math.tanh(v * GAIN))); else put([.72, .72], m);
+    this.np = (this.np + n * 7) & mask; for (let i = 0; i < n; i++) { L[i] = Math.tanh(L[i] * GAIN); R[i] = Math.tanh(R[i] * GAIN); } return [L, R];
+  }
+  feed(pl, speed, playing, pan, where) {
+    if (!this.on || !this.ctx || !this.tops.length) return; const c = this.ctx, fs = this.fs; if (this.at < c.currentTime + .005) { this.at = c.currentTime + .05; this.pt = pl.t; }
+    let guard = 0; while (this.at < c.currentTime + .11 && guard++ < 8) {
+      const n = Math.round(fs * .02), go = playing && speed > 0; if (go && (this.pt == null || Math.abs(this.pt - pl.t) > .3 * Math.max(1, speed))) this.pt = pl.t; const mono = this.hrtf && where ? [] : null, [L, R] = this.render(pl, this.pt ?? 0, n, go ? speed : 0, pan, mono); if (go) this.pt += n / fs * speed; else this.pt = null;
+      if (mono) {                                             // headphones: every top is its own source, placed by head-related transfer functions
+        this.pn ||= []; mono.forEach((m, i) => { let p = this.pn[i]; if (!p) { p = this.pn[i] = c.createPanner(); p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = 1; p.rolloffFactor = 0; p.connect(this.pre); } const at = where(i < this.tops.length ? pl?.bodies.find(y => y.owner === i && y.piece !== 1 && y.active) : null); if (at) { p.positionX.value = at[0]; p.positionY.value = at[1]; p.positionZ.value = at[2]; } const b = c.createBuffer(1, n, fs); b.getChannelData(0).set(m); const s = c.createBufferSource(); s.buffer = b; s.connect(p); s.start(this.at); }); this.at += n / fs; continue;
+      }
+      const b = c.createBuffer(2, n, fs); b.getChannelData(0).set(L); b.getChannelData(1).set(R); const s = c.createBufferSource(); s.buffer = b; s.connect(this.pre); s.start(this.at); this.at += n / fs;
+    }
+  }
+  // under a plastic dome: highs are held in, and the air inside booms a little (first cavity mode near 480 Hz). An estimate.
+  lid(on) { this.lidOn = on; if (this.lf) { this.lf[0].gain.value = on ? -5 : 0; this.lf[1].gain.value = on ? 3.5 : 0; } }
+  setVol(v) { this.vol = v; if (this.g) this.g.gain.value = v; }
+}
+const GAIN = 1.5;
+
+// One clean 300 N strike on a blade, for comparing with a recording
+export function testHit(spec, solved, fs = 48000) {
+  const s = new Sound(); s.fs = fs; s.solved = [solved]; s.setup([spec], { floor: 'ridge', depth: 1, wall: 0 }); s.tops[0].pan = [.7, .7]; const n = 960, K = 60, X = new Float32Array(n * K);
+  const pl = { bodies: [{ owner: 0, piece: null, active: true, spin: 700, slip: 0 }], lastHit: (q, t) => Math.floor(t / .3) * .37 % 1, audio: (q, t, m, st, x) => { x.fill(0); if (q) return false; for (let j = 0; j < m; j++) { const u = (((t + j / fs) % .3) - .1) * 1e3; if (u >= 0 && u < .15) x[j] = 300 * Math.sin(Math.PI * u / .15); } return true; } };
+  for (let k = 0; k < K; k++) { const [L, R] = s.render(pl, k * n / fs, n, 1, null); for (let j = 0; j < n; j++) X[k * n + j] = (L[j] + R[j]) / 2; } return X;
+}

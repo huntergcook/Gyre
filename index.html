@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gyre top battles</title>
+<meta name="description" content="A 3D spinning-top battle game built on a serious physics simulator. Randomize or build tops from real metals, blade shapes, moulded plastic trim and tips, pick an arena with a clear domed lid, then battle and watch in slow motion with scores, replays and modelled sound. A lab runs experiments and checks against theory. Bright toy-box look. Similar to Beyblade battles or a spinning-top sandbox.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:ital,wght@0,600;0,700;1,800&display=swap">
+<link rel="stylesheet" href="app.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js","three/examples/jsm/postprocessing/Pass.js":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/postprocessing/Pass.js","three-mesh-bvh":"https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.7.8/build/index.module.js","three-gpu-pathtracer":"https://cdn.jsdelivr.net/npm/three-gpu-pathtracer@0.0.23/build/index.module.js"}}</script>
+</head>
+<body class="shut">
+<main id="view">
+  <canvas id="gl" aria-label="Battle view. Drag to orbit, pinch or scroll to zoom."></canvas>
+  <div id="cards"></div>
+  <output id="clock">0.00 s</output>
+  <div id="call" role="status"></div>
+  <div id="result" role="status" hidden></div>
+  <p id="boot">Setting up the stadium</p>
+</main>
+<aside id="side"><section id="pane"></section></aside>
+<footer id="dock">
+  <div class="line"><input id="seek" type="range" min="0" max="1" step="0.001" value="0" aria-label="Timeline"><canvas id="marks" aria-hidden="true"></canvas></div>
+  <div class="btns">
+    <button id="play" aria-label="Pause"></button>
+    <button id="replay">Replay hit</button>
+    <label class="sel"><span>Speed</span><select id="speed"><option value="0.01">1/100</option><option value="0.03">1/30</option><option value="0.1">1/10</option><option value="0.25">1/4</option><option value="1" selected>Real time</option><option value="2">2x</option><option value="4">4x</option><option value="8">8x</option></select></label>
+    <label class="sel"><span>Camera</span><select id="cam"><option value="director">Director</option><option value="orbit">Orbit</option><option value="top">Overhead</option><option value="chase">Chase</option><option value="macro">Macro</option></select></label>
+    <button id="snd" aria-pressed="false" aria-label="Sound off"></button>
+  </div>
+  <nav id="nav"><button data-t="tops">Garage</button><button data-t="arena">Arena</button><button id="launch">Battle</button><button data-t="data">Lab</button><button data-t="view">Settings</button></nav>
+</footer>
+<script type="module" src="main.js"></script>
+</body>
+</html>
