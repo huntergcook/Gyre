@@ -20,7 +20,9 @@ Three.js loads from jsDelivr, so the first visit needs an internet connection. P
 
 - **Motion:** six degrees of freedom per top at 24 kHz, 144 kHz in contact. Free spinning is solved exactly.
 - **Contact:** elastic flattening, permanent dents, work hardening, burrs, chipping, cracks, flash heating and metal transfer.
-- **Arena:** dish, toothed rail, flexible walls, a clear domed lid with a launch opening, and a stadium that slides on the table.
+- **Arena:** dish, a rail that meshes tooth by tooth, flexible walls, a loose domed lid that can be knocked off, and a stadium that slides on the table.
+- **Lock:** a three-click ratchet between blade and core.
+- **Wear:** tops keep their dents, scratches, cracks and lost balance from battle to battle.
 - **Launch:** a hand pulling a rack or cord, with human scatter.
 - **Sound:** no samples. Pitches come from a vibration solve of each blade's outline.
 
@@ -35,7 +37,7 @@ node tools/battle.mjs 4 overdrive               # round robin of the classic des
 
 ## What to trust
 
-The mechanics match theory, and solo spin times, round lengths and blade tones land in the range hobbyists have measured on real tops. Known gaps: attackers travel faster than filmed ones, and lock strength, casting flaws, floor films, joint play and air swirl are estimates. The Lab tab has the full list, the assumptions you can change, and tools for matching the model to a top you own.
+The mechanics match theory, and solo spin times, round lengths and blade tones land in the range hobbyists have measured on real tops. Known gaps: the fastest attackers still outrun filmed ones, and lock strength, lid clips, casting flaws, floor films, joint play and air swirl are estimates. The Lab tab has the full list, the assumptions you can change, and tools for matching the model to a top you own.
 
 ## Files
 

@@ -2,7 +2,7 @@ import { battle, impact, validate, converge } from './lab.js';
 import { Baker } from './baker.js';
 import { solveModes } from './modes.js';
 import { solo } from './lab.js';
-const jobs = { battle, impact, validate, converge, solo, modes: ({ blade, spin }) => solveModes(blade, spin) };
+const jobs = { battle, impact, validate, converge, solo, modes: ({ blade, spin, R }) => solveModes(blade, spin, R) };
 let cur = 0; const ch = new MessageChannel(); let next = null; ch.port1.onmessage = () => next && next();
 onmessage = e => {
   const { id, fn, arg } = e.data;

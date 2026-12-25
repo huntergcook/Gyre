@@ -12,7 +12,7 @@ export class Player {
   sample(t = this.t) {
     const c = this.ch[this.find(t)]; if (!c) return; const st = HD + c.nb * BF, F = c.F; let a = 0, b = c.n - 1; while (a < b) { const m = (a + b + 1) >> 1; if (F[m * st] <= t) a = m; else b = m - 1; }
     const o = a * st, p = Math.min(c.n - 1, a + 1) * st, t0 = F[o], h = F[p] - t0, dt = t - t0, k = h > 0 ? Math.min(1, dt / h) : 0;
-    if ((this.table = [F[o + 1] + (F[p + 1] - F[o + 1]) * k, F[o + 2] + (F[p + 2] - F[o + 2]) * k], this.bodies.length !== c.nb)) { this.bodies.length = Math.min(this.bodies.length, c.nb); for (let i = this.bodies.length; i < c.nb; i++) this.bodies.push({ s: new Float64Array(31) }); for (let i = 0; i < c.nb; i++) { const m = c.meta[i], d = this.defs[m.owner], y = this.bodies[i]; y.owner = m.owner; y.piece = m.piece; y.def = m.piece == null ? d : d.pieces[m.piece]; y.id = i; } }
+    if ((this.lid = [F[o + 3] + (F[p + 3] - F[o + 3]) * k, F[o + 4] + (F[p + 4] - F[o + 4]) * k, F[o + 5] + (F[p + 5] - F[o + 5]) * k], this.table = [F[o + 1] + (F[p + 1] - F[o + 1]) * k, F[o + 2] + (F[p + 2] - F[o + 2]) * k], this.bodies.length !== c.nb)) { this.bodies.length = Math.min(this.bodies.length, c.nb); for (let i = this.bodies.length; i < c.nb; i++) this.bodies.push({ s: new Float64Array(31) }); for (let i = 0; i < c.nb; i++) { const m = c.meta[i], d = this.defs[m.owner], y = this.bodies[i]; y.owner = m.owner; y.piece = m.piece; y.def = m.piece == null ? d : d.pieces[m.piece]; y.id = i; } }
     for (let i = 0; i < c.nb; i++) {
       const u = o + HD + i * BF, v = p + HD + i * BF, y = this.bodies[i], s = y.s; for (let j = 0; j < 3; j++) { s[j] = F[u + j] + (F[v + j] - F[u + j]) * k; s[3 + j] = F[u + 3 + j]; }
       // blend the axis, then add the spin accumulated since the stored frame

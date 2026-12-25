@@ -2,7 +2,7 @@
 import * as dm from './dmath.js';
 import { build, launcherRpm } from './parts.js';
 import { Sim, makeArena, openers, rng, RATE } from './physics.js';
-export const HD = 3, BF = 13, SF = 10;                              // floats per body per frame; per top per stats row (50 Hz)
+export const HD = 6, BF = 13, SF = 10;                              // floats per body per frame; per top per stats row (50 Hz)
 const pack = f => { const v = Math.sqrt(Math.min(1, Math.abs(f) / 5000)) * 32767; return (f < 0 ? -v : v) | 0; };
 export class Baker {
   constructor(cfg) {
@@ -36,5 +36,5 @@ export class Baker {
   rest() {                                                  // relative to the floor under it: slower than 2 mm/s and 1 rpm
     const w = this.sim.spinFloor; for (const b of this.sim.bodies) { if (!b.active) continue; const q = b.s, on = q[2] > 0 ? w : 0; if (dm.hypot(q[3] + on * q[1], q[4] - on * q[0], q[5]) > 0.002 || dm.hypot(q[22], q[23], q[24] - on) > 0.1) return false; } return true;
   }
-  rec(F, nb) { const s = this.sim, B = s.bodies; F.push(s.t, s.su[0], s.su[1]); for (let i = 0; i < nb; i++) { const b = B[i], q = b.s; F.push(q[0], q[1], q[2], q[3], q[4], q[5], q[9], q[10], q[11], q[12], b.spin, b.active ? 1 : 0, b.tipP[3]); } }
+  rec(F, nb) { const s = this.sim, B = s.bodies; { const l = s.ls; F.push(s.t, s.su[0], s.su[1], l && !l.off ? l.z : 0, l ? l.a : 0, l ? l.b : 0); } for (let i = 0; i < nb; i++) { const b = B[i], q = b.s; F.push(q[0], q[1], q[2], q[3], q[4], q[5], q[9], q[10], q[11], q[12], b.spin, b.active ? 1 : 0, b.tipP[3]); } }
 }

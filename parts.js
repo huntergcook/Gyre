@@ -11,19 +11,19 @@ const TAU = Math.PI * 2, MM = 1e-3;
 // Bounce, impact stiffness and dent depth are all derived from E and sy (see contactModel in physics.js).
 export const METALS = {
   abs:      { name: 'ABS plastic',    rho: 1050,  E: 2.2, nu: .37, sy: 45,   mu: .35, k: 0.18, cp: 1400, Tm: 378, Kc: 2.5, C: 0.03, color: 0x3b4048, rough: .42, plastic: true },
-  magnesium:{ name: 'Magnesium AZ91', rho: 1810,  E: 45,  nu: .35, sy: 160,  mu: .36, k: 72, cp: 1050, Tm: 743, Kc: 12, C: 0.013, color: 0xb9bdc0, rough: .42 },
-  aluminium:{ name: 'Aluminium 7075', rho: 2810,  E: 72,  nu: .33, sy: 503,  mu: .42, k: 130, cp: 960, Tm: 750, Kc: 26, C: 0.01, color: 0xd6d9de, rough: .30 },
-  titanium: { name: 'Titanium 6-4',   rho: 4430,  E: 114, nu: .34, sy: 880,  mu: .40, k: 6.7, cp: 526, Tm: 1877, Kc: 70, C: 0.028, color: 0x8f8a94, rough: .34 },
-  zinc:     { name: 'Zinc (Zamak 3)', rho: 6600,  E: 86,  nu: .27, sy: 221,  mu: .26, k: 113, cp: 419, Tm: 654, Kc: 12, C: 0.05, color: 0xb4bbc6, rough: .26 },
-  steel:    { name: 'Steel 4140',     rho: 7850,  E: 205, nu: .29, sy: 655,  mu: .24, k: 42.6, cp: 473, Tm: 1689, Kc: 60, C: 0.012, color: 0x9fa6ae, rough: .18 },
-  brass:    { name: 'Brass C360',     rho: 8500,  E: 97,  nu: .34, sy: 310,  mu: .24, k: 115, cp: 380, Tm: 1158, Kc: 40, C: 0.009, color: 0xd9a441, rough: .22 },
-  copper:   { name: 'Copper',         rho: 8960,  E: 117, nu: .34, sy: 200,  mu: .38, k: 390, cp: 385, Tm: 1356, Kc: 100, C: 0.025, color: 0xd98a62, rough: .24 },
-  lead:     { name: 'Lead',           rho: 11340, E: 16,  nu: .44, sy: 12,   mu: .55, k: 35, cp: 129, Tm: 600, Kc: 30, C: 0.1, color: 0x5d6168, rough: .55 },
-  carbide:  { name: 'Tungsten carbide', rho: 14900, E: 630, nu: .22, sy: 4000, mu: .20, k: 100, cp: 210, Tm: 1700, Kc: 11, C: 0, color: 0x565a61, rough: .24 },   // WC-6Co. sy is compressive; brittle fracture is not modelled
-  tungsten: { name: 'Tungsten alloy', rho: 17600, E: 340, nu: .28, sy: 600,  mu: .22, k: 110, cp: 150, Tm: 1720, Kc: 60, C: 0.016, color: 0x7a7c80, rough: .28 },
-  uranium:  { name: 'Depleted uranium', rho: 18530, E: 200, nu: .22, sy: 850, mu: .35, k: 27, cp: 117, Tm: 1400, Kc: 40, C: 0.007, color: 0x6a6b60, rough: .36 },   // U-0.75Ti, aged. rho and sy: Koger & Hemperly, Oak Ridge Y-12
-  gold:     { name: 'Gold',           rho: 19300, E: 78,  nu: .44, sy: 100,  mu: .42, k: 318, cp: 129, Tm: 1337, Kc: 60, C: 0.02, color: 0xf2b73c, rough: .16 },
-  osmium:   { name: 'Osmium',         rho: 22590, E: 550, nu: .25, sy: 1300, mu: .22, k: 88, cp: 130, Tm: 3306, Kc: 8, C: 0, color: 0x8b9bb0, rough: .20 },
+  magnesium:{ name: 'Magnesium AZ91', rho: 1810,  E: 45,  nu: .35, sy: 160,  mu: .36, k: 72, cp: 1050, Tm: 743, Kc: 12, C: 0.013, color: 0xb9bdc0, rough: .56 },
+  aluminium:{ name: 'Aluminium 7075', rho: 2810,  E: 72,  nu: .33, sy: 503,  mu: .42, k: 130, cp: 960, Tm: 750, Kc: 26, C: 0.01, color: 0xd6d9de, rough: .36 },
+  titanium: { name: 'Titanium 6-4',   rho: 4430,  E: 114, nu: .34, sy: 880,  mu: .40, k: 6.7, cp: 526, Tm: 1877, Kc: 70, C: 0.028, color: 0x8f8a94, rough: .44 },
+  zinc:     { name: 'Zinc (Zamak 3)', rho: 6600,  E: 86,  nu: .27, sy: 221,  mu: .26, k: 113, cp: 419, Tm: 654, Kc: 12, C: 0.05, color: 0xb4bbc6, rough: .42 },
+  steel:    { name: 'Steel 4140',     rho: 7850,  E: 205, nu: .29, sy: 655,  mu: .24, k: 42.6, cp: 473, Tm: 1689, Kc: 60, C: 0.012, color: 0x9fa6ae, rough: .30 },
+  brass:    { name: 'Brass C360',     rho: 8500,  E: 97,  nu: .34, sy: 310,  mu: .24, k: 115, cp: 380, Tm: 1158, Kc: 40, C: 0.009, color: 0xd9a441, rough: .34 },
+  copper:   { name: 'Copper',         rho: 8960,  E: 117, nu: .34, sy: 200,  mu: .38, k: 390, cp: 385, Tm: 1356, Kc: 100, C: 0.025, color: 0xd98a62, rough: .36 },
+  lead:     { name: 'Lead',           rho: 11340, E: 16,  nu: .44, sy: 12,   mu: .55, k: 35, cp: 129, Tm: 600, Kc: 30, C: 0.1, color: 0x5d6168, rough: .70 },
+  carbide:  { name: 'Tungsten carbide', rho: 14900, E: 630, nu: .22, sy: 4000, mu: .20, k: 100, cp: 210, Tm: 1700, Kc: 11, C: 0, color: 0x565a61, rough: .38 },   // WC-6Co. sy is compressive; brittle fracture is not modelled
+  tungsten: { name: 'Tungsten alloy', rho: 17600, E: 340, nu: .28, sy: 600,  mu: .22, k: 110, cp: 150, Tm: 1720, Kc: 60, C: 0.016, color: 0x7a7c80, rough: .46 },
+  uranium:  { name: 'Depleted uranium', rho: 18530, E: 200, nu: .22, sy: 850, mu: .35, k: 27, cp: 117, Tm: 1400, Kc: 40, C: 0.007, color: 0x6a6b60, rough: .58 },   // U-0.75Ti, aged. rho and sy: Koger & Hemperly, Oak Ridge Y-12
+  gold:     { name: 'Gold',           rho: 19300, E: 78,  nu: .44, sy: 100,  mu: .42, k: 318, cp: 129, Tm: 1337, Kc: 60, C: 0.02, color: 0xf2b73c, rough: .22 },
+  osmium:   { name: 'Osmium',         rho: 22590, E: 550, nu: .25, sy: 1300, mu: .22, k: 88, cp: 130, Tm: 3306, Kc: 8, C: 0, color: 0x8b9bb0, rough: .30 },
 };
 export const RIMS = {
   bare:   { name: 'Bare metal', mu: 0 },
@@ -43,12 +43,12 @@ export const TIPS = {
   bearing:{ name: 'Bearing', note: 'The tip turns freely, so floor friction hardly touches the spin.', mu: 0.18, E: 2.2e9, m: 3.1, gear: 4.0, free: true, rings: [[0, 2.2, 0]] },
 };
 export const CORES = {
-  tri:   { name: 'Tri-60',  sides: 3, h: 6.0, m: 6.2, lock: 0.031 },
-  quad:  { name: 'Quad-70', sides: 4, h: 7.0, m: 6.4, lock: 0.034 },
-  penta: { name: 'Penta-60', sides: 5, h: 6.0, m: 6.6, lock: 0.036 },
-  nona:  { name: 'Nona-60', sides: 9, h: 6.0, m: 6.3, lock: 0.039 },
-  low:   { name: 'Low-50',  sides: 4, h: 5.0, m: 5.9, lock: 0.029 },
-  high:  { name: 'High-85', sides: 3, h: 8.5, m: 7.0, lock: 0.030 },
+  tri:   { name: 'Tri-60',  sides: 3, h: 6.0, m: 6.2, lock: 0.0155 },
+  quad:  { name: 'Quad-70', sides: 4, h: 7.0, m: 6.4, lock: 0.0170 },
+  penta: { name: 'Penta-60', sides: 5, h: 6.0, m: 6.6, lock: 0.0180 },
+  nona:  { name: 'Nona-60', sides: 9, h: 6.0, m: 6.3, lock: 0.0195 },
+  low:   { name: 'Low-50',  sides: 4, h: 5.0, m: 5.9, lock: 0.0145 },
+  high:  { name: 'High-85', sides: 3, h: 8.5, m: 7.0, lock: 0.0150 },
 };
 // Blade: lobes, R outer radius, depth of the valleys, rake (-1 ramp leads .. +1 steep face leads),
 // edge (higher = pointier), thick (mm of metal), inner radius, bevel (deg, + lifts, - slams), heavy (one lobe bigger, mm)
@@ -56,12 +56,12 @@ const top = (name, kind, blurb, blade, core, tip, spin, colors, trim, emblem) =>
 const TR = (style, n, h, reach, sweep, width, layers, finish) => ({ style, n, h, reach, sweep, width, layers, finish });
 const B = (lobes, R, depth, rake, edge, thick, inner, bevel, heavy, metal, rim, span) => ({ lobes, R, depth, span, rake, edge, thick, inner, bevel, heavy, metal, rim });
 export const PRESETS = [
-  top('Kestrel', 'Attack', 'Three raked talons on a flat tip. Wins early or not at all.', B(3, 24.6, 2.8, 0.62, 1.5, 6.2, 15, 9, 0, 'zinc', 'bare', 0.76), 'tri', 'flat', 1, ['#e8402a', '#1b1d22', '#ffc247'], TR('wings', 3, 3.6, .86, .55, .9, 2, 'glossy'), 0),
+  top('Kestrel', 'Attack', 'Three raked talons on a flat tip. Wins early or not at all.', B(3, 24.6, 2.8, 0.62, 1.5, 6.2, 15, 9, 0, 'zinc', 'bare', 0.76), 'tri', 'flat', 1, ['#e8402a', '#1b1d22', '#ffc247'], TR('wings', 3, 3.6, .86, .55, .9, 2, 'satin'), 0),
   top('Bulwark', 'Defense', 'Heavy, near-round and hard to move.', B(6, 23.6, 0.8, -0.35, 1.0, 6.6, 14.0, -4, 0, 'zinc', 'bare', 0.6), 'nona', 'ball', 1, ['#2f6fd0', '#e9edf2', '#9fd0ff'], TR('scales', 6, 3, .8, .2, .9, 1, 'pearl'), 4),
   top('Halo', 'Stamina', 'Mass pushed to the rim, balanced on a needle.', B(9, 25.0, 0.4, -0.6, 1.0, 5.9, 17.0, 0, 0, 'zinc', 'bare', 0.5), 'nona', 'needle', 1, ['#f1e9d8', '#c79a3b', '#ffffff'], TR('shell', 9, 2.4, .72, .15, 1, 1, 'pearl'), 3),
   top('Undertow', 'Spin thief', 'Turns left with a rubber edge, and drags spin out of right-turning rivals.', B(4, 24.2, 0.6, -0.5, 1.0, 6.2, 15.0, 0, 0, 'zinc', 'rubber', 0.72), 'penta', 'orb', -1, ['#5b2fae', '#17131f', '#57e0c8'], TR('claws', 4, 3.6, .84, .5, .8, 2, 'clear'), 2),
   top('Ripsaw', 'Attack', 'Eight teeth that chatter instead of slugging.', B(8, 24.2, 1.6, 0.95, 1.3, 5.4, 14.0, 5, 0, 'steel', 'bare', 0.5), 'quad', 'taper', 1, ['#ff8a1f', '#22252b', '#f4f4f4'], TR('gear', 8, 2.8, .78, .1, .8, 1, 'matte'), 5),
-  top('Twinhorn', 'Attack', 'Two enormous lobes. Every clean hit is a haymaker.', B(2, 25.0, 3.4, 0.35, 1.4, 6, 14.5, 12, 0, 'zinc', 'bare', 0.82), 'low', 'dash', 1, ['#c9152f', '#f4efe6', '#1a1a1a'], TR('flames', 2, 4, .9, .45, .8, 2, 'glossy'), 1),
+  top('Twinhorn', 'Attack', 'Two enormous lobes. Every clean hit is a haymaker.', B(2, 25.0, 3.4, 0.35, 1.4, 6, 14.5, 12, 0, 'zinc', 'bare', 0.82), 'low', 'dash', 1, ['#c9152f', '#f4efe6', '#1a1a1a'], TR('flames', 2, 4, .9, .45, .8, 2, 'satin'), 1),
   top('Meteorite', 'Wild card', 'One oversized lobe, so it wobbles and hits off beat.', B(3, 23.8, 2.0, 0.3, 1.2, 6.2, 13.8, -8, 0.6, 'zinc', 'bare', 0.74), 'quad', 'rubber', 1, ['#3a3f47', '#ff5a1f', '#ffd9a0'], TR('crown', 3, 4.4, .82, -.2, .8, 2, 'chrome'), 6),
   top('Lotus', 'Balance', 'Five soft petals on a bearing tip.', B(5, 24.4, 1.4, -0.15, 1.0, 6.2, 15.0, 3, 0, 'zinc', 'bare', 0.6), 'penta', 'bearing', 1, ['#e85a9b', '#fff3f6', '#2fae7a'], TR('blossom', 5, 3.2, .88, .1, .95, 2, 'clear'), 7),
 ];

@@ -30,6 +30,15 @@ export class Sound {
       rv.normalize = false; const wet = this.wet = c.createGain(); this.rv = rv; this.setRoom(this.room); { const hs = c.createBiquadFilter(), pk = c.createBiquadFilter(); hs.type = 'highshelf'; hs.frequency.value = 4500; pk.type = 'peaking'; pk.frequency.value = 480; pk.Q.value = 1.4; this.lf = [hs, pk]; this.pre = this.bus; this.bus = c.createGain(); this.pre.connect(hs); hs.connect(pk); pk.connect(this.bus); this.lid(this.lidOn); } this.bus.connect(g); this.bus.connect(rv); rv.connect(wet); wet.connect(g); g.gain.value = this.vol; g.connect(k); k.connect(c.destination); this.at = 0; this.on = true; if (this.specs) this.setup(this.specs, this.arena);
     } catch { this.on = false; }
   }
+  // age: battles fought, longest crack in metres. Grime and cracks damp the ring, scuffed edges rub louder.
+  age(l) { l.forEach((a, i) => { const T = this.tops[i]; if (!T || !a) return; const d = 1 + .035 * Math.min(12, a.n) + 60 * Math.max(0, (a.crack || 0) - 1e-4) ** .5 * .25; T.rough = Math.min(.8, a.n * .06); for (const o of T.ring) { o.held /= d; o.free /= d; } }); }
+  // The pull before the battle: a rack of 81 teeth (winder) or a whirring cord drum driving the gear train, speeding up exactly as the launch model says.
+  rip(kind, pulls) {
+    if (!this.on || !this.ctx) return; const c = this.ctx, fs = this.fs, at = c.currentTime + .02; pulls.forEach((q, j) => {
+      const D = q.t + .05, n = Math.round(D * fs), b = c.createBuffer(1, n, fs), d = b.getChannelData(0), teeth = kind === 'winder' ? 81 : 16, w = TAU * (kind === 'winder' ? 2350 : 1500), r = Math.exp(-1 / (fs * .0011)), w2 = TAU * 5200; let ph = 0, e = 0, ph2 = 0, lp = 0;
+      for (let i = 0; i < n; i++) { const t = i / fs, u = Math.min(1, t / q.t), v = Math.sin(u * Math.PI / 2) ** 1.2, rate = teeth / q.t * 1.45 * v; const p0 = ph; ph += rate / fs; if (Math.floor(ph) > Math.floor(p0) && t < q.t) e = .55 + .45 * v; e *= r; const N = this.noise[(i * 7 + j * 991) & (this.noise.length - 1)]; lp += (N - lp) * .35; ph2 += v * 620 / fs; const fade = Math.min(1, (D - t) / .03); d[i] = (e * (Math.sin(w * t) * .5 + Math.sin(w2 * t) * .22 + lp * .5) + v * (lp * .10 + .05 * Math.sin(TAU * ph2) + .03 * Math.sin(TAU * 3.2 * ph2))) * fade * .34; }
+      const s = c.createBufferSource(), p = c.createStereoPanner(); s.buffer = b; p.pan.value = pulls.length > 1 ? -.6 + 1.2 * j / (pulls.length - 1) : 0; s.connect(p); p.connect(this.pre); s.start(at + j * .018); });
+  }
   setRoom(k) { this.room = k; if (!this.ctx) return; const q = ROOMS[k], fs = this.fs, L = Math.max(64, Math.round(fs * Math.min(2.6, q.t * 3.4 + .03 * q.s))), ir = this.ctx.createBuffer(2, L, fs); for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); let lp = 0; if (q.t) for (let i = 0; i < L; i++) { const t = i / fs, a = .06 + .8 * Math.exp(-t * 2.2 / q.t); lp += ((Math.random() * 2 - 1) - lp) * a; d[i] = i < fs * .012 * q.s ? 0 : lp * Math.exp(-t / (q.t * .57)) * .16 / Math.sqrt(q.s); } for (const [ms, v] of c ? [[2.1, .42], [6.4, .3], [9.8, -.24], [15.3, .2]] : [[2.6, .4], [5.7, -.32], [11.2, .22], [13.9, .2]]) { const i = Math.round(ms * q.s * fs / 1000); if (i < L) d[i] += v / Math.sqrt(q.s); } } this.rv.buffer = ir; this.wet.gain.value = q.wet; }
   setup(specs, arena) {
     this.specs = specs; this.arena = arena; if (!this.fs) return; const fs = this.fs, rnd = i => { const x = Math.sin(i * 91.7) * 4375.5; return x - Math.floor(x); };
@@ -54,7 +63,8 @@ export class Sound {
       for (const o of T.ring) o.set(o.f0 + o.n * sp / TAU, loose ? o.free : o.held, o.k);
       if (hot) {
         // sliding asperities roughen the force; the change of force itself is the click of a body being jerked
-        let pr = T.lp; for (let i = 0; i < n; i++) { const F = x[i]; ex[i] = F * (1 + .28 * N[(this.np + i * 3) & mask]); m[i] += (F - pr) * .00030; pr = F; } T.lp = pr;
+        // rubbing excites the blade at (rim speed / asperity spacing of about 1.5 mm), so a fast rub hisses and a slow one growls
+        let pr = T.lp, z = T.gz || 0; const cut = Math.min(.95, 1 - Math.exp(-TAU * Math.max(300, sp * T.R / .0015) / fs)), k = .28 / Math.sqrt(cut / (2 - cut)) * (1 + (T.rough || 0)); for (let i = 0; i < n; i++) { const F = x[i]; z += (N[(this.np + i * 3) & mask] - z) * cut; ex[i] = F * (1 + k * z); m[i] += (F - pr) * .00030; pr = F; } T.lp = pr; T.gz = z;
       } else ex.fill(0);
       for (const o of T.ring) o.run(ex, m, n); for (const o of T.body) o.run(ex, m, n);
       if (sp > 20) {                                          // air: turbulence shed by the notches, chopped once per lobe

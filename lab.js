@@ -92,9 +92,9 @@ export const CHECKS = {
     return row('Frictionless swing across the dish', 2 * Math.PI / Math.sqrt(9.81 * k), (up.at(-1) - up[0]) / (up.length - 1), 's', 'T = 2 pi sqrt(1 / (g h\'\')), small amplitude', 0.02);
   },
   drive() {
-    const sp = S(0); const d = build(sp), s = new Sim([d], FREE, { rho: 0 }), b = s.bodies[0]; s.launch(0, { rpm: 9000, tilt: 3, x: 0, y: 0, z: 0 }); s.run(1200); const v0 = Math.hypot(b.s[3], b.s[4]); s.run(2400); const v1 = Math.hypot(b.s[3], b.s[4]);
-    const w = b.spin, rd = d.tipRings[0].rd, sn = Math.sin(3 * Math.PI / 180), f = sn / Math.sqrt(sn * sn + 4e-4), pr = rd * (1 - f) + 3e-4, vs = w * rd * f, a = d.tipRings[0].mu * 9.81 * vs / (vs + 8 / (3 * Math.PI) * pr * w);
-    return row('Thrust of a flat tip leaning 3 degrees', a, (v1 - v0) / 0.1, 'm/s^2', 'mu g with sliding shared against drilling (Contensou)', 0.06);
+    const sp = S(0); const d = build(sp), s = new Sim([d], FREE, { rho: 0 }), b = s.bodies[0]; s.launch(0, { rpm: 9000, tilt: 9, x: 0, y: 0, z: 0 }); s.run(1200); const v0 = Math.hypot(b.s[3], b.s[4]); s.run(2400); const v1 = Math.hypot(b.s[3], b.s[4]);
+    const w = b.spin, rd = d.tipRings[0].rd, sn = Math.sin(9 * Math.PI / 180), f = sn / Math.sqrt(sn * sn + MODEL.seat ** 2), pr = rd * (1 - f) + 3e-4, vs = w * rd * f, a = d.tipRings[0].mu * 9.81 * vs / (vs + 8 / (3 * Math.PI) * pr * w);
+    return row('Thrust of a flat tip leaning 9 degrees', a, (v1 - v0) / 0.1, 'm/s^2', 'mu g with sliding shared against drilling (Contensou)', 0.06);
   },
   ledger() {                                                // a real battle: energy in = energy left + everything itemised as lost
     const ar = makeArena('delta'), sp = [S(0), S(3)]      // railed but no pockets: a top that left would take its energy with it

@@ -13,7 +13,7 @@ export const TRIMS = {
   blossom: { name: 'Blossom', note: 'Creased petals.' },
   claws:   { name: 'Claws', note: 'Hooks that curve with the spin.' },
 };
-export const FINISHES = { glossy: 'Glossy', clear: 'Clear tint', pearl: 'Pearl', matte: 'Matte', chrome: 'Chrome' };
+export const FINISHES = { satin: 'Satin', matte: 'Matte', frosted: 'Frosted', clear: 'Clear', glossy: 'Glossy', pearl: 'Pearl', chrome: 'Chrome' };
 export const TRIM_LIMITS = { n: [2, 12, 1], h: [1, 7, .1], reach: [.5, 1, .01], sweep: [-1, 1, .05], width: [.2, 1, .02], layers: [1, 2, 1] };
 const ab = Math.abs, sm = x => { x = x < 0 ? 0 : x > 1 ? 1 : x; return x * x * (3 - 2 * x); };
 // Each style: half width across the pitch (0-1), extra bend of the centre line (radians), height (0-1). u runs hub to rim, v across.

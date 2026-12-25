@@ -64,7 +64,7 @@ export function makeBody(def0, id) {
   return {
     d3: as ? (i1 - i2) / 2 : 0, cp: dm.cos(def.psi || 0), sp: dm.sin(def.psi || 0),
     def, id, s: new Float64Array(31), iIa: 1 / def.Ia, iIt: as ? (i1 + i2) / 2 : 1 / def.It, im: 1 / def.m,
-    alive: true, active: true, owner: id, lockPhi: 0, lockW: 0, bladeT: 0, downT: 0, spin: 0, tilt: 0, grounded: 0, onRail: 0, railT: 0,
+    alive: true, active: true, owner: id, lockPhi: 0, slip: 0, clicks: 0, bladeT: 0, downT: 0, spin: 0, tilt: 0, grounded: 0, onRail: 0, railT: 0,
     c: def.c && { ...def.c, R: def.c.R.slice(), nx: def.c.nx.slice(), ny: def.c.ny.slice() }, hard: new Float32Array(N), dent: 0, dentMax: 0, Rm: def.Rm, burr: 0, chipM: 0, chips: 0, tw: 0, tww: 0, tipV: 0, warm: 0, cr: null, shed: [], snaps: 0, trM: 0,
     loss: new Float64Array(4),               // joules lost to: floor, air, hits, walls
     dealt: 0, hits: 0, peakHit: 0, fin: null, finT: 0, tipP: new Float64Array(4), aud: 0,
@@ -83,8 +83,9 @@ export const FILM_NAMES = { clean: 'Clean', dusty: 'Dusty', damp: 'Humid and tac
 export const MODEL = {
   ks: 3e6,      // N/m, stiffness of one blade on its plastic core
   loss: 0.74,   // restitution of that mounting alone
+  seat: 0.08,   // rad, lean at which a flat tip's load has walked out to its edge. Fitted to filmed attacker speeds
   grip: 1,      // tip friction multiplier
-  rail: 0.25,   // rail drive, fitted to filmed attacker speeds and round lengths
+  rail: 1,      // stiffness of the rail teeth, times 60 kN/m
   Ms: 0.8,      // kg, stadium (published weights run 550 to 810 g). 0 bolts it down
   kt: 1.4e-4,   // mm3 per N m, acetal tip on a plastic floor. Published: 1.4e-5 on steel, 1.5e-3 on itself. This is the middle on a log scale
   Ew: 2.3e9,    // Pa, wall panel (polycarbonate). 0 makes the wall rigid apart from kw
@@ -119,7 +120,7 @@ export class Sim {
     this.tops = defs.length; this.bodies = defs.map((d, i) => makeBody(d, i)); this.pairs = {};
     this.rand = rng(opt.seed || 1); this.av = new Float64Array(this.tops + 2);              // sound channels: force on each top, on the walls, on the floor
     this.burstsOn = opt.bursts !== false;
-    this.model = { ...MODEL, ...(opt.model || {}) }; this.laws = new Map(); this.fid = opt.fid || 1; this.fine = opt.fine || 2; this.record = !!opt.record; this.airK = opt.air || 1; this.film = FILMS[opt.film] || FILMS.clean; this.pol = new Float32Array(48).fill(opt.polish || 0); this.wallModes(); this.su = [0, 0, 0, 0, 0, 0];      // stadium: position, velocity, anchor of its feet
+    this.model = { ...MODEL, ...(opt.model || {}) }; this.laws = new Map(); this.fid = opt.fid || 1; this.fine = opt.fine || 2; this.record = !!opt.record; this.airK = opt.air || 1; this.film = FILMS[opt.film] || FILMS.clean; this.pol = new Float32Array(48).fill(opt.polish || 0); this.wallModes(); this.seat2 = this.model.seat * this.model.seat; this.ls = arena.lid ? { z: 0, a: 0, b: 0, vz: 0, va: 0, vb: 0, F: 0, A: 0, B: 0, on: 0, clip: [1, 1, 1, 1], off: false } : null; this.su = [0, 0, 0, 0, 0, 0];      // stadium: position, velocity, anchor of its feet
     const fl0 = opt.flaws ?? 1; this.bodies.forEach((b, i) => this.asBuilt(b, fl0, opt.worn && opt.worn[i])); for (const d of defs) for (const q of [d, ...(d.pieces || [])]) q.uid = q.uid || ++UID;
   }
   // No two castings are identical: low-order waviness, uneven density, and pores that later seed cracks. Then any damage kept from earlier battles.
@@ -176,7 +177,7 @@ export class Sim {
       const ca = nx * s[A] + ny * s[A + 1] + nz * s[A + 2];
       let ux = -(nx - ca * s[A]), uy = -(ny - ca * s[A + 1]), uz = -(nz - ca * s[A + 2]);
       const sn = Math.sqrt(ux * ux + uy * uy + uz * uz) + 1e-12; ux /= sn; uy /= sn; uz /= sn;
-      const f = sn / Math.sqrt(sn * sn + 4e-4);          // pressure centre walks to the edge within ~1 degree of tilt
+      const f = sn / Math.sqrt(sn * sn + (i < nT ? this.seat2 : 4e-4));          // pressure centre walks to the edge within ~1 degree of tilt
       let R = R0;
       if (g.rim) { let a = atan2f(ux * s[E2] + uy * s[E2 + 1] + uz * s[E2 + 2], ux * s[E1] + uy * s[E1 + 1] + uz * s[E1 + 2]) / TAU * N; if (a < 0) a += N; R = b.c.R[a | 0] || R; }
       px += ux * R * f - nx * rf; py += uy * R * f - ny * rf; pz += uz * R * f - nz * rf;
@@ -231,17 +232,20 @@ export class Sim {
   }
   rail(b) {
     const s = b.s, r = this.arena.rail, d = b.def, h = 0.003 - d.zc, px = s[X] + s[A] * h, py = s[X + 1] + s[A + 1] * h, pz = s[X + 2] + s[A + 2] * h;
+    if (r.guides.length) { this.arena.floor(px, py, fl); if (pz - fl[0] < r.h + 0.003) for (let k = 0; k < 2; k++) { const g = r.guides[k], ux = g[2] - g[0], uy = g[3] - g[1]; let t = ((px - g[0]) * ux + (py - g[1]) * uy) / (ux * ux + uy * uy); t = t < 0 ? 0 : t > 1 ? 1 : t; const cx = g[0] + ux * t, cy = g[1] + uy * t, nx = px - cx, ny = py - cy, l = Math.sqrt(nx * nx + ny * ny) + 1e-9, dp = d.gear + 0.001 - l; if (dp > 0 && dp < 0.006) this.solid(b, cx, cy, pz, nx / l, ny / l, 0, Math.min(dp, 0.003), 0.1, 0.4, 'g' + b.id + k); } }
     this.arena.rho(px, py, rh); const g0 = 1 / (rh[3] + 1e-12), ex = rh[1] * g0, ey = rh[2] * g0, dep = d.gear - (r.R - rh[0]) * g0; b.onRail *= 0.9995;
     if (dep <= 0) { b.railArm = true; return; } if (dep > 0.003) b.railArm = false; if (!b.railArm) return;   // tip centre has jumped the rail
-    this.arena.floor(px, py, fl); if (pz - fl[0] > 0.009) return;
+    this.arena.floor(px, py, fl); if (pz - fl[0] > r.h + 0.003) return;
     if (r.gap) { const a = dm.atan2(py, px); for (const g of r.gap) { let q = a - g[0]; q -= Math.floor(q / TAU) * TAU; if (q < g[1]) return; } }
     const tx = -ey, ty = ex, qx = px + ex * d.gear, qy = py + ey * d.gear;
     const rx = qx - s[X], ry = qy - s[X + 1], rz = pz - s[X + 2];
     const vx = s[V] + s[W + 1] * rz - s[W + 2] * ry, vy = s[V + 1] + s[W + 2] * rx - s[W] * rz, vn = vx * ex + vy * ey, vt = vx * tx + vy * ty;
-    const Fn = Math.max(0, 6e4 * dep + 25 * vn); let ft = -2.2 * vt * this.model.rail; const mx = Math.min(9, 1.5 * Fn + 0.2) * this.model.rail; if (ft > mx) ft = mx; if (ft < -mx) ft = -mx;
+    // Teeth: gear and rail are two rows of 0.8 mm teeth every 2.4 mm. Where a tooth meets a gap they sink together, where tooth meets tooth they ride up.
+    // The push comes from one stored-energy function of depth and phase, so meshing, skipping and being thrown off all follow from it.
+    b.rph = (b.rph || 0) + vt / PITCH * this.dt; b.rph -= Math.floor(b.rph); const h2 = 0.5 * TOOTH, c0 = dm.cos(TAU * b.rph), ov = dep - h2 * (1 + c0); if (ov <= 0) return;
+    const sl = h2 * TAU / PITCH * dm.sin(TAU * b.rph), Fn = Math.min(400, Math.max(0, 6e4 * this.model.rail * ov + 25 * (vn + sl * vt))); let ft = -Fn * sl - 0.15 * Fn * vt / (Math.abs(vt) + 0.05);
     b.loss[3] -= this.dt * this.push(b, qx, qy, pz, -Fn * ex + ft * tx, -Fn * ey + ft * ty, 0);
-    b.rph = ((b.rph || 0) + (Math.abs(s[V] * tx + s[V + 1] * ty) + 0.12 * Math.abs(vt)) / 0.0024 * this.dt) % 1;      // teeth pass every 2.4 mm
-    if (b.rph < 0.4) { const q = 2.2 * (Fn + Math.abs(ft)); this.av[this.tops] += q; this.av[b.owner] += 0.4 * q; }
+    { const q = Fn + Math.abs(ft); this.av[this.tops] += q; this.av[b.owner] += 0.4 * q; }
     if (Fn > 0.2) { b.onRail = 1; b.railT += this.dt; b.railP = Math.abs(ft * vt); b.rx = qx; b.ry = qy; b.rz = pz; }
   }
   // deepest-point search of one contour against a plane n.p = off (n points out of the arena)
@@ -272,23 +276,30 @@ export class Sim {
   }
   // The lid: undersides of the dome from inside, its top from outside, and the lip of the opening. rho is the outline coordinate, so it fits any arena shape.
   lidContact(b, L) {
-    const s = b.s, d = b.def, ar = this.arena; ar.rho(s[X], s[X + 1], rh); const rc = rh[0], above = s[X + 2] > L.z(Math.min(rc, ar.R)); b.over = above && rc > L.ro;
+    const s = b.s, d = b.def, ar = this.arena, ls = this.ls; if (ls.off) { b.over = false; return; } const lift = ls.z + ls.a * s[X] + ls.b * s[X + 1]; ar.rho(s[X], s[X + 1], rh); const rc = rh[0], above = s[X + 2] - lift > L.z(Math.min(rc, ar.R)); b.over = above && rc > L.ro;
     if (s[X + 2] + 0.05 < L.zt || rc > ar.R + 0.02) return; const side = above ? -1 : 1;
     if (rc > L.ro - d.Rm) for (let q = 0; q < (d.trimTop ? 4 : 3); q++) {       // upper edge, lower edge, tip, plastic trim: whichever reaches the sheet
       const h = q === 3 ? d.trimTop - d.zc : q === 0 ? d.zhi - d.zc : q === 1 ? d.zlo - d.zc : -d.zc, k = 2 * L.H * rc / (ar.R * ar.R), g0 = 1 / rh[3], ln = 1 / Math.sqrt(1 + k * k * rh[3] * rh[3]);
       const nx = side * k * rh[1] * ln, ny = side * k * rh[2] * ln, nz = side * ln, ca = nx * s[A] + ny * s[A + 1] + nz * s[A + 2]; let ux = nx - ca * s[A], uy = ny - ca * s[A + 1], uz = nz - ca * s[A + 2]; const sn = Math.sqrt(ux * ux + uy * uy + uz * uz); if (sn < 1e-6) continue; ux /= sn; uy /= sn; uz /= sn;
       let R = q === 3 ? d.trimR || 0.012 : 0.001; if (q < 2) { let i = atan2f(ux * s[E2] + uy * s[E2 + 1] + uz * s[E2 + 2], ux * s[E1] + uy * s[E1 + 1] + uz * s[E1 + 2]) / TAU * N; if (i < 0) i += N; R = b.c.R[i | 0] || d.Rm; }
       const px = s[X] + s[A] * h + ux * R, py = s[X + 1] + s[A + 1] * h + uy * R, pz = s[X + 2] + s[A + 2] * h + uz * R; ar.rho(px, py, rq); if (rq[0] < L.ro || rq[0] > ar.R + 0.004) continue;
-      const kk = 2 * L.H * rq[0] / (ar.R * ar.R), l2 = 1 / Math.sqrt(1 + kk * kk * rq[3] * rq[3]), dep = side * (pz - L.z(rq[0])) * l2; if (dep > 0 && dep < 0.012) this.solid(b, px, py, pz, -side * kk * rq[1] * l2, -side * kk * rq[2] * l2, -side * l2, Math.min(dep, 0.003), 0.16, 0.5, 'd' + b.id + q);
+      const kk = 2 * L.H * rq[0] / (ar.R * ar.R), l2 = 1 / Math.sqrt(1 + kk * kk * rq[3] * rq[3]), dep = side * (pz - lift - L.z(rq[0])) * l2; if (dep > 0 && dep < 0.012) this.solid(b, px, py, pz, -side * kk * rq[1] * l2, -side * kk * rq[2] * l2, -side * l2, Math.min(dep, 0.003), 0.16, 0.5, 'd' + b.id + q);
       ar.rho(s[X], s[X + 1], rh);
     }
     if (rc > 1e-4 && rc + d.Rm * 1.1 > L.ro && rc < L.ro + d.Rm) { // lip of the opening: nearest point of the ring, tested against the blade's side
-      const f = L.ro / rc, qx = s[X] * f - s[X], qy = s[X + 1] * f - s[X + 1], qz = L.zo - s[X + 2], h = qx * s[A] + qy * s[A + 1] + qz * s[A + 2]; if (h < d.zlo - d.zc - 0.001 || h > d.zhi - d.zc + 0.001) return;
+      const f = L.ro / rc, qx = s[X] * f - s[X], qy = s[X + 1] * f - s[X + 1], qz = L.zo + lift - s[X + 2], h = qx * s[A] + qy * s[A + 1] + qz * s[A + 2]; if (h < d.zlo - d.zc - 0.001 || h > d.zhi - d.zc + 0.001) return;
       const rx = qx - h * s[A], ry = qy - h * s[A + 1], rz = qz - h * s[A + 2], r = Math.sqrt(rx * rx + ry * ry + rz * rz) + 1e-9; let i = atan2f(rx * s[E2] + ry * s[E2 + 1] + rz * s[E2 + 2], rx * s[E1] + ry * s[E1 + 1] + rz * s[E1 + 2]) / TAU * N; if (i < 0) i += N; const dep = (b.c.R[i | 0] || d.Rm) - r, lo = h - d.zlo + d.zc + 0.001, hi = d.zhi - d.zc + 0.001 - h, ax = Math.min(lo, hi); if (dep <= 0 || r < 0.008) return;
       const kq = 'q' + b.id; let m = this.lipm ||= {}; if (!(this.n - (m[kq + 'n'] ?? -9) <= 1)) m[kq] = dep <= ax ? 0 : lo < hi ? 1 : -1; m[kq + 'n'] = this.n;      // first touch decides: side of the blade, underside or top face
       const f0 = m[kq]; if (f0 === 0) { const a = b.c.nx[i | 0] || rx / r, e = b.c.ny[i | 0] || 0, cr = Math.max(0.2, (a * (rx * s[E1] + ry * s[E1 + 1] + rz * s[E1 + 2]) + e * (rx * s[E2] + ry * s[E2 + 1] + rz * s[E2 + 2])) / r); this.solid(b, s[X] + qx, s[X + 1] + qy, s[X + 2] + qz, -(a * s[E1] + e * s[E2]), -(a * s[E1 + 1] + e * s[E2 + 1]), -(a * s[E1 + 2] + e * s[E2 + 2]), Math.min(dep * cr, 0.003), 0.16, 0.42, kq); }      // true outline normal, so notches don't pump energy
       else this.solid(b, s[X] + qx, s[X + 1] + qy, s[X + 2] + qz, f0 * s[A], f0 * s[A + 1], f0 * s[A + 2], Math.min(f0 > 0 ? lo : hi, 0.003), 0.16, 0.15, kq);
     }
+  }
+  // The lid is a loose 0.22 kg cap sitting on the wall: it can lift and tip. Four clips hold it until each has been stretched 1.5 mm, then that one lets go.
+  stepLid() {
+    const l = this.ls, dt = this.dt, M = 0.22, R = this.arena.R, I = 0.5 * M * R * R * 0.6; let Fz = l.F - M * this.g, A = l.A, B = l.B, rest = true;
+    for (let k = 0; k < 8; k++) { const x = R * C8[k], y = R * C8[(k + 6) & 7], h = l.z + l.a * x + l.b * y, v = l.vz + l.va * x + l.vb * y; let f = 0; if (h < 0) f = Math.max(0, -3e4 * h - 30 * v); else if ((k & 1) && l.clip[k >> 1]) { if (h > 0.0015) { l.clip[k >> 1] = 0; } else f = -this.arena.lid.clip * h / 0.0015 - 2 * v; } Fz += f; A += f * x; B += f * y; this.av[this.tops] += f > 0 ? f * 0.4 : 0; }
+    l.vz += Fz / M * dt; l.va += A / I * dt; l.vb += B / I * dt; l.z += l.vz * dt; l.a += l.va * dt; l.b += l.vb * dt; const e = l.vz * l.vz + (l.va * l.va + l.vb * l.vb) * R * R; if (!l.F && e < 1e-8 && l.z < 2e-5) { l.on = 0; l.vz = l.va = l.vb = 0; } l.F = l.A = l.B = 0;
+    if (l.z > 0.03 || Math.abs(l.a) + Math.abs(l.b) > 0.3) { l.off = true; this.events.push({ type: 'lid', t: this.t, a: 0, v: [l.vz, l.va, l.vb], q: [l.z, l.a, l.b], p: [0, 0, this.arena.lid.zo] }); }
   }
   kerb(b, nx, ny, off, lip) {                              // low edge that stops the tip, not the blade
     const s = b.s, h = 0.0025 - b.def.zc, px = s[X] + s[A] * h, py = s[X + 1] + s[A + 1] * h, pz = s[X + 2] + s[A + 2] * h, dep = nx * px + ny * py + 0.004 - off;
@@ -301,7 +312,7 @@ export class Sim {
   }
   walls(b) {
     const s = b.s, ar = this.arena, w = ar.wall, d = b.def; if (s[X + 2] < -0.012) { this.skirt(b); return; }
-    if (ar.lid) { this.lidContact(b, ar.lid); if (b.over) return; }
+    if (ar.lid) { const f0 = s[F + 2], x0 = s[X], y0 = s[X + 1]; this.lidContact(b, ar.lid); const f = f0 - s[F + 2], l = this.ls; if (f) { l.F += f; l.A += f * x0; l.B += f * y0; l.on = 1; } if (b.over) return; }
     if (!w) { if (!ar.kerb) return; ar.rho(s[X], s[X + 1], rh); if (rh[0] < ar.R - 0.03 || rh[0] > ar.R + 0.004) return; const g = 1 / rh[3], nx = rh[1] * g, ny = rh[2] * g; this.kerb(b, nx, ny, nx * s[X] + ny * s[X + 1] + (ar.R - rh[0]) * g, ar.kerb); return; }
     ar.rho(s[X], s[X + 1], rh); const rc = rh[0]; if (rc + d.Rm * rh[3] * 1.15 < w.R || rc > w.R * 1.2) return;
     const g0 = 1 / (rh[3] + 1e-12); ar.rho(s[X] + rh[1] * g0 * d.Rm, s[X + 1] + rh[2] * g0 * d.Rm, rh);      // tangent plane where the rim is about to touch
@@ -480,7 +491,8 @@ export class Sim {
     if ((this.n & 7) === 0) this.flush();
     if ((this.n & 127) === 0) this.referee(128 * DT);
   }
-  nearWall() { if (this.arena.lid) { const L = this.arena.lid; for (const b of this.bodies) if (b.active && b.s[X + 2] + 0.03 > L.zt) return true; }
+  nearWall() { if (this.arena.rail) for (const b of this.bodies) if (b.active && b.def.gear) { this.arena.rho(b.s[X], b.s[X + 1], rh); if (Math.abs((this.arena.rail.R - rh[0]) / rh[3] - b.def.gear) < 0.0035) return true; }
+    if (this.arena.lid) { const L = this.arena.lid; if (this.ls.on && !this.ls.off) return true; for (const b of this.bodies) if (b.active && b.s[X + 2] + 0.03 > L.zt) return true; }
     const w = this.arena.wall; if (!w) return false;
     for (const b of this.bodies) if (b.active) { this.arena.rho(b.s[X], b.s[X + 1], rh); if (rh[0] + b.def.Rm * rh[3] * 1.1 > w.R) return true; }
     return false;
@@ -501,6 +513,7 @@ export class Sim {
       const d = Math.sqrt(d2), Ra = a.def.Rm, u = 0.15 * a.spin * Ra * Ra * Ra / d2, f = 0.5 * this.rho * 2 * b.def.Rm * (b.def.zhi - b.def.zlo) * u * Math.abs(u), tq = -0.5 * f * b.def.Rm;
       q[F] -= f * dy / d; q[F + 1] += f * dx / d; q[T] += tq * q[A]; q[T + 1] += tq * q[A + 1]; q[T + 2] += tq * q[A + 2]; b.loss[1] -= (tq * b.spin + f * (dx * q[V + 1] - dy * q[V]) / d) * dt;
     }
+    if (this.ls && this.ls.on && !this.ls.off) this.stepLid();
     if (this.wq) this.stepWall();
     if (this.model.Ms > 0) {
       // The stadium is a loose 0.8 kg tray on rubber feet. We ride along in its frame, so its acceleration acts on every top inside.
@@ -521,9 +534,12 @@ export class Sim {
       // lock between blade and core: the core wants to keep turning when the blade is stopped
       if (this.burstsOn && b.id < this.tops && b.alive) {
         const tr = -(sp > 0 ? 1 : -1) * b.bladeT * d.Il * b.iIa, hold = d.lock * this.lockK * (1 - 0.3 * b.lockPhi);
-        // the core hangs on the blade through a sprung joint with a little play, so a hit makes it rattle at about 1.2 kHz; only torque that gets through can work the lock loose
-        const K = d.Il * 5.6e7; let e = b.tw > PLAY ? b.tw - PLAY : b.tw < -PLAY ? b.tw + PLAY : 0, Tq = e ? K * e + d.Il * 1500 * b.tww : 0;
-        if (Tq > hold && e > 0) { const sl = Math.max(0, Math.min(e, (Tq - hold) / K)); Tq = hold; b.tw -= sl; b.lockPhi += sl / LOCK; if (b.lockPhi >= 1) { this.burst(b); continue; } }      // slips at the holding torque, like a ratchet riding over its tooth
+        // The lock is a ratchet with three clicks. Each click is a ramp: the holding torque climbs to its peak, then the tooth drops into the next notch.
+        // Short of the peak it springs back, giving up some of the energy to friction, so only a hard enough twist counts.
+        // The core hangs on the blade through a sprung joint with a little play, so a hit makes it rattle at about 1.2 kHz; only torque that gets through can work the lock loose
+        const K = d.Il * 5.6e7, x = b.tw - b.slip; let e = x > PLAY ? x - PLAY : x < -PLAY ? x + PLAY : 0, Tq = e ? K * e + d.Il * 1500 * b.tww : 0; const u = b.slip / CLICK, T0 = d.lock * this.lockK, up = T0 * (0.45 + 0.55 * u), dn = 0.35 * T0 * u;
+        if (Tq > up) { b.slip += (Tq - up) / (K + 0.55 * T0 / CLICK); Tq = up; if (b.slip >= CLICK) { b.tw -= CLICK; b.slip = 0; b.clicks++; b.lockPhi = b.clicks / 3; this.events.push({ type: 'click', t: this.t, a: b.id, n: b.clicks }); this.av[b.owner] += 260; if (b.clicks >= 3) { this.burst(b); continue; } } }
+        else if (b.slip > 0 && Tq < dn) { b.slip = Math.max(0, b.slip - (dn - Tq) / K); if (Tq > 0 || b.slip > 0) Tq = Math.max(Tq, 0); }
         b.tww += (tr - Tq) / d.Il * dt; b.tw += b.tww * dt; if (e) this.av[b.owner] += Math.min(60, Math.abs(Tq) * 130);
       }
       s[V] += s[F] * im; s[V + 1] += s[F + 1] * im; s[V + 2] += s[F + 2] * im;
@@ -581,7 +597,9 @@ const dn = new Float64Array(N), hd = new Float32Array(N), blank = v => ({ on: fa
 function mark(F, list, i, f) { if (f <= 1 || f <= F[i]) return; if (F[i] === 0) list.push(i); F[i] = f; }
 function slope(C, i) { const dr = (C.R[(i + 1) % N] - C.R[(i + N - 1) % N]) / (2 * TAU / N), l = Math.sqrt(C.R[i] * C.R[i] + dr * dr); C.nx[i] = (C.R[i] * C.cs[i] + dr * C.si[i]) / l; C.ny[i] = (C.R[i] * C.si[i] - dr * C.cs[i]) / l; }
 const zc_ = new Map(), zE = e => { let z = zc_.get(e); if (z === undefined) zc_.set(e, z = zeta(e)); return z; };
-const PLAY = 0.004, LOCK = 0.045;                                       // radians of accumulated slip before the lock lets go
+const C8 = Array.from({ length: 8 }, (_, k) => dm.cos(k * TAU / 8));
+const PITCH = 0.0024, TOOTH = 0.0008;
+const PLAY = 0.004, CLICK = 0.1;                                       // radians: free play in the joint, and travel of one click (three make about 17 degrees)
 function pzAdd(x, y, z, w, q) {
   c[1] += w * (q[X] + x * q[E1] + y * q[E2] + z * q[A]); c[2] += w * (q[X + 1] + x * q[E1 + 1] + y * q[E2 + 1] + z * q[A + 1]); c[3] += w * (q[X + 2] + x * q[E1 + 2] + y * q[E2 + 2] + z * q[A + 2]);
 }
@@ -646,10 +664,13 @@ export function makeArena(cfg) {
   const posts = []; if (gap) for (const g of gap) for (let k = 0; k < 2; k++) { const a = g[0] + k * g[1] + (k ? 1 : -1) * 0.004 / R, q = polar(a, R + 0.004); posts.push([dm.cos(a) * q, dm.sin(a) * q]); }
   const railR = { ridge: 0.121, dish: 0.122, crater: 0.118, flat: 0.112 }[cfg.floor];
   // A clear dome resting on the wall, with a round launch opening. Height above the wall: H (1 - (rho / R)^2).
-  const lid = !open && cfg.lid ? { H: (cfg.dome ?? 34) * 1e-3, ro: Math.min(R * 0.9, (cfg.hole ?? 170) * 5e-4), zt: hR + cfg.wall * 1e-3 } : null; if (lid) lid.z = r => lid.zt + lid.H * (1 - r * r / (R * R)), lid.zo = lid.z(lid.ro);
+  const lid = !open && cfg.lid ? { clip: cfg.clip ?? 12, H: (cfg.dome ?? 34) * 1e-3, ro: Math.min(R * 0.9, (cfg.hole ?? 170) * 5e-4), zt: hR + cfg.wall * 1e-3 } : null; if (lid) lid.z = r => lid.zt + lid.H * (1 - r * r / (R * R)), lid.zo = lid.z(lid.ro);
+  const rail = cfg.rail ? { R: railR, h: 0.005, gap: gap ? [[(-90 - (15 + 19 * (cfg.mouth ?? 1))) * deg, (30 + 38 * (cfg.mouth ?? 1)) * deg]] : null, guides: [] } : null;
+  // where the rail stops for the main exit, two low dividers run out from its ends to the exit posts, so the outer shelf isn't a racetrack
+  if (rail && gap) { const g = rail.gap[0], q = gap[0]; for (const [a, k] of [[g[0], 0], [g[0] + g[1], 1]]) { const r = polar(a, railR), P = posts[k]; rail.guides.push([dm.cos(a) * r, dm.sin(a) * r, P[0], P[1]]); } }
   return {
     lid, cfg, R, prof, rho, floor, gap, posts, polar, open, kerb: open && cfg.kerb ? hR + cfg.kerb * 1e-3 : 0, steep2: 0.0064, hR, outR: open ? R + 0.004 : R + 0.014, floorW: cfg.shape === 'round' ? (cfg.rpm || 0) * TAU / 60 : 0,
-    wall: open ? null : { R, top: hR + cfg.wall * 1e-3, lip: hR + 0.008 }, rail: cfg.rail ? { R: railR, gap: gap ? [[(-90 - 34) * deg, 68 * deg]] : null } : null,
+    wall: open ? null : { R, top: hR + cfg.wall * 1e-3, lip: hR + 0.008 }, rail,
   };
 }
 const deg = Math.PI / 180, BENCH = -0.0475;                // the bench top the stadium stands on
