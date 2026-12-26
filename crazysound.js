@@ -1,6 +1,7 @@
 // Crazy mode's sound. Nothing is sampled: every place has its own noises, its own rhythm and its own way of answering a hit.
 // The tops play the tune. Notes come from how much spin each one has left, so the melody sinks as they tire.
 const R = Math.random, rnd = (a = 1, b = 0) => b + (a - b) * R(), hz = s => 110 * 2 ** (s / 12), PENTA = [0, 3, 5, 7, 10], MAJ = [0, 2, 4, 7, 9], deg = (n, S = PENTA) => S[((n % S.length) + S.length) % S.length] + 12 * Math.floor(n / S.length);
+import { KINDS, SIZES } from './clash.js';
 export const BPM = { entry: 140, sea: 60, space: 60, concert: 128, lava: 96, city: 112, abyss: 60, clock: 120, aurora: 72, fractal: 100, glitch: 150 };
 // always there underneath: low rumble, a middle band (level, pitch, sharpness), a high band (level, pitch), and three held tones (pitches, level)
 const BED = {
@@ -10,17 +11,17 @@ const BED = {
 // levels evened out by measuring each place's mix
 const TRIM = { entry: 1.25, sea: 1.15, space: .34, concert: 1.35, lava: .68, city: 1.9, abyss: .50, clock: 1.15, aurora: .95, fractal: .55, glitch: 1.2 };
 export class Score {
-  constructor(snd) { this.s = snd; this.w = null; this.cheer = 0; this.next = null; this.lastHit = -9; this.vol = .62; }
+  constructor(snd) { this.s = snd; this.w = null; this.cheer = 0; this.next = null; this.lastHit = -9; this.vol = .40; }
   now() { return this.s.ctx.currentTime; }
   init() {
-    const c = this.s.ctx; if (!c || !this.s.bus) return false; if (this.c === c) return true; this.c = c; const G = v => { const g = c.createGain(); g.gain.value = v; return g; }; this.out = G(0); this.out.connect(this.s.bus); this.dry = G(1); this.dry.connect(this.out);
+    const c = this.s.ctx; if (!c || !this.s.bus) return false; if (this.c === c) return true; this.c = c; const G = v => { const g = c.createGain(); g.gain.value = v; return g; }; this.duck = G(1); this.duck.connect(this.s.bus); this.out = G(0); this.out.connect(this.duck); this.dry = G(1); this.dry.connect(this.out);
     const n = c.sampleRate * 3 | 0, ir = c.createBuffer(2, n, c.sampleRate), nb = this.nb = c.createBuffer(2, n, c.sampleRate); for (let k = 0; k < 2; k++) { const d = ir.getChannelData(k), e = nb.getChannelData(k); let l = 0; for (let i = 0; i < n; i++) { const w = R() * 2 - 1, t = i / c.sampleRate; e[i] = w; l += (w - l) * (.75 * Math.exp(-t * 1.4) + .06); d[i] = l * Math.exp(-t * 2.3) * Math.min(1, t * 90) * .55; } }
-    const rv = c.createConvolver(); rv.normalize = false; rv.buffer = ir; this.rev = G(.16); this.rev.connect(rv); rv.connect(this.out); const dl = this.dl = c.createDelay(1.5), fb = this.fb = G(.42), lp = c.createBiquadFilter(); lp.frequency.value = 3600; dl.delayTime.value = .33; this.dly = G(1); this.dly.connect(dl); dl.connect(lp); lp.connect(fb); fb.connect(dl); lp.connect(this.out);
+    const rv = c.createConvolver(); rv.normalize = false; rv.buffer = ir; this.rev = G(.16); this.forge(c); this.rev.connect(rv); rv.connect(this.out); const dl = this.dl = c.createDelay(1.5), fb = this.fb = G(.42), lp = c.createBiquadFilter(); lp.frequency.value = 3600; dl.delayTime.value = .33; this.dly = G(1); this.dly.connect(dl); dl.connect(lp); lp.connect(fb); fb.connect(dl); lp.connect(this.out);
     const src = c.createBufferSource(); src.buffer = nb; src.loop = true; const band = (t, f, q) => { const a = c.createBiquadFilter(), g = G(0); a.type = t; a.frequency.value = f; a.Q.value = q; src.connect(a); a.connect(g); g.connect(this.dry); return { a, g }; }; this.lo = band('lowpass', 85, .7); this.mi = band('bandpass', 420, .5); this.hi = band('bandpass', 1900, .6); this.cr = band('bandpass', 1500, .5); src.start();
     this.held = [0, 1, 2].map(i => { const o = c.createOscillator(), g = G(0); o.type = i === 1 ? 'triangle' : 'sine'; o.connect(g); g.connect(this.dry); g.connect(this.rev); o.start(); return { o, g }; });
     this.shep = Array.from({ length: 7 }, () => { const o = c.createOscillator(), g = G(0); o.connect(g); g.connect(this.dry); g.connect(this.rev); o.start(); return { o, g }; });
     // the real battle runs through these, so it can be heard under water or through a broken speaker
-    if (this.s.pre && this.s.lf) { this.lp = c.createBiquadFilter(); this.lp.frequency.value = 20000; this.ws = c.createWaveShaper(); this.s.pre.disconnect(); this.s.pre.connect(this.ws); this.ws.connect(this.lp); this.lp.connect(this.s.lf[0]); this.crush = Float32Array.from({ length: 2048 }, (_, i) => { const x = i / 1023.5 - 1; return Math.round(x * 9) / 9; }); }
+    if (this.s.pre && this.s.lf) { this.lp = c.createBiquadFilter(); this.lp.frequency.value = 20000; this.ws = c.createWaveShaper(); this.s.pre.disconnect(); this.s.pre.connect(this.ws); this.ws.connect(this.lp); const pg = this.pg = c.createGain(); this.lp.connect(pg); pg.connect(this.s.lf[0]); this.crush = Float32Array.from({ length: 2048 }, (_, i) => { const x = i / 1023.5 - 1; return Math.round(x * 9) / 9; }); }
     return true;
   }
   // one note. f to f2: glide. fm: [ratio, depth, how fast it fades]
@@ -53,6 +54,25 @@ export class Score {
       case 'glitch': { const p = this.spin(i), r = [0, 0, 3, -2][bar & 3]; if (!(b & 3) || R() < .10) this.kick(t, .38, 190); if (b === 4 || b === 12) this.n({ t, type: 'highpass', f: 2600, d: .07, g: .24 }); this.v({ t, type: 'square', f: hz(r + [0, 7, 12, 15, 12, 7][i % 6] + 12 * (b >> 3) + Math.floor(p * 2) * 12), d: .06, g: .036, pan: i & 1 ? .5 : -.5 }); this.v({ t, type: 'square', f: hz(r - 12), d: .09, g: b % 3 ? 0 : .07, cut: 900 }); if (R() < .10) { const f = rnd(2400, 300), n = 3 + R() * 6 | 0; for (let k = 0; k < n; k++) this.v({ t: t + k * .021, type: 'square', f: R() < .5 ? f : f * 1.5, d: .012, g: .030, pan: rnd(1, -1) }); } break; }
     }
   }
+  // ---- clashes: steel, plasma and lightning, loud and in front of everything else ----
+  forge(c) {
+    const lp = this.clp = c.createBiquadFilter(), g = this.cg = c.createGain(), v = c.createGain(); lp.frequency.value = 20000; const m = c.createDynamicsCompressor(); m.threshold.value = -9; m.knee.value = 4; m.ratio.value = 14; m.attack.value = .001; m.release.value = .09; g.gain.value = .72; v.gain.value = .12;      // the browser's compressor quietly adds make-up gain, taken off again here
+    lp.connect(m); m.connect(g); g.connect(this.s.bus); lp.connect(v); v.connect(this.rev); this.bank = { sword: [], plasma: [], bolt: [] }; this.playing = []; this.cw?.terminate();
+    const put = o => { const b = c.createBuffer(2, o.L.length, c.sampleRate); b.copyToChannel(o.L, 0); b.copyToChannel(o.R, 1); this.bank[o.k].push({ b, size: o.size }); }, seed = 1 + R() * 9999 | 0;
+    const byHand = async () => { let n = 0; for (const s of [2, 0, 4]) for (const k in KINDS) { put({ k, ...KINDS[k](seed + n++ * 7, c.sampleRate, SIZES[s]) }); await new Promise(q => setTimeout(q, 60)); } };
+    try { const w = this.cw = new Worker('clash.js', { type: 'module' }); w.onmessage = e => { if (e.data.done) { w.terminate(); this.cw = null; } else put(e.data); }; w.onerror = () => { this.cw = null; if (!this.bank.sword.length) byHand(); }; w.postMessage({ fs: c.sampleRate, seed }); } catch { byHand(); }
+  }
+  shot(k, size, gain, rate, pan, t = 0) {
+    const L = this.bank?.[k]; if (!L?.length) return; const near = L.slice().sort((a, b) => Math.abs(a.size - size) - Math.abs(b.size - size)).slice(0, 2), q = near[R() * near.length | 0], c = this.c, s = c.createBufferSource(), g = c.createGain(), p = c.createStereoPanner(), T = this.now() + t; s.buffer = q.b; s.playbackRate.value = rate * Math.max(.35, Math.min(1, this.rate || 1)); g.gain.setValueAtTime(gain, T); g.gain.setTargetAtTime(0, T + .10 + .32 * size, .07 + .20 * size); p.pan.value = Math.max(-1, Math.min(1, pan)); s.connect(g); g.connect(p); p.connect(this.clp); s.start(T);
+    const o = { s, g, end: T + q.b.duration / s.playbackRate.value }; this.playing = this.playing.filter(x => x.end > this.now()); this.playing.push(o); if (this.playing.length > 12) { const x = this.playing.shift(); x.g.gain.setTargetAtTime(0, this.now(), .03); x.s.stop(this.now() + .15); }
+  }
+  // N: the real force of the blow in newtons. Light touches are one quick ting or zap; hard ones pile all three on top of each other.
+  clash(N, pan = 0) {
+    if (!this.live() || !this.bank) return; const T = this.now(), k = Math.min(1, Math.max(0, Math.log(N / 25) / Math.log(40))); if (T - (this.lc ?? -9) < (k > (this.lk || 0) + .15 ? .025 : .075)) return; this.lc = T; this.lk = k; for (const x of this.playing) { x.g.gain.cancelScheduledValues(T); x.g.gain.setTargetAtTime(0, T, .045); }      // a new blow damps the last one
+    const K = ['sword', 'plasma', 'bolt'], i = this.ci = ((this.ci ?? R() * 3 | 0) + 1 + (R() < .5 ? 1 : 0)) % 3, a = K[i], b = K[(i + 1) % 3], d = K[(i + 2) % 3], pitch = 1.32 - .42 * k + rnd(.09, -.09), g = .24 + .78 * k ** 1.5; this.shot(a, k, g, pitch, pan); if (k > .32) this.shot(b, k * .8, g * .62, pitch * rnd(1.12, .92), -pan * .6, rnd(.018, .003)); if (k > .62) { this.shot(d, k, g * .72, pitch, pan * .3, rnd(.03, .008)); this.v({ f: 118, f2: 30, a: .003, d: .55 + .5 * k, g: .75 * k }); }
+    // everything else steps back for a moment
+    const q = this.duck.gain; q.cancelScheduledValues(T); q.setValueAtTime(q.value, T); q.linearRampToValueAtTime(1 - .72 * Math.min(1, k * 1.3), T + .012); q.setTargetAtTime(1, T + .06 + .22 * k, .16 + .14 * k);
+  }
   // ---- how each place answers a blow; k from 0 to about 1.6 ----
   hit(w, k) {
     if (!this.live()) return; const T = this.now(); if (T - this.lastHit < .09) return; this.lastHit = T; const g = .4 + .6 * Math.min(1, k), big = k > .5, p = rnd(.5, -.5); switch (w) {
@@ -71,7 +91,7 @@ export class Score {
   }
   // someone is out
   ko(w) {
-    if (!this.live()) return; this.v({ f: 110, f2: 26, d: 1.6, g: .5 }); this.n({ f: 2400, f2: 70, d: 1.5, g: .42, rev: .8 }); switch (w) {
+    if (!this.live()) return; if (this.bank) { this.lc = this.now(); this.lk = 1; this.shot('bolt', 1, 1.05, .78, 0); this.shot('sword', 1, .8, .72, .3, .03); this.shot('plasma', 1, .75, .66, -.3, .06); this.shot('bolt', 1, .7, .95, -.4, .22); } this.v({ f: 110, f2: 26, d: 1.6, g: .5 }); this.n({ f: 2400, f2: 70, d: 1.5, g: .42, rev: .8 }); switch (w) {
       case 'concert': this.cheer = 2.4; for (const [t, h] of [[.12, .16], [.38, .16], [.64, .85]]) for (const f of [466, 470, 587, 699]) this.v({ t, type: 'sawtooth', f, a: .012, hold: h, d: .09, g: .042, cut: 2600, rev: .4 }); break;
       case 'clock': for (let i = 0; i < 3; i++) this.bell(.1 + i * .75, 98, .15, 3.6); break;
       case 'glitch': for (let i = 0; i < 16; i++) this.v({ t: .1 + i * .06, type: 'square', f: hz(36 - i * 2), d: .05, g: .06 }); break;
@@ -85,7 +105,7 @@ export class Score {
   live() { return this.s.on && this.s.ctx && this.c === this.s.ctx && this.w; }
   // every frame: T is the journey's own clock, rate how fast it runs (1 is real time)
   tick(o, T, rate, pw, dt) {
-    if (!this.s.ctx || !this.s.on) return this.mute(); if (!this.init()) return; const c = this.c, t0 = this.now(), set = (p, v, k = .12) => p.setTargetAtTime(v, t0, k), w = o.w, B = BED[w]; this.pw = pw; this.lvl = Math.max(0, ...pw); this.heat = o.heat; set(this.out.gain, rate > 0 ? this.vol * TRIM[w] : 0, .06);
+    if (!this.s.ctx || !this.s.on) return this.mute(); if (!this.init()) return; const c = this.c, t0 = this.now(), set = (p, v, k = .12) => p.setTargetAtTime(v, t0, k), w = o.w, B = BED[w]; this.pw = pw; this.rate = rate; if (this.pg) set(this.pg.gain, .7); set(this.clp.frequency, w === 'abyss' ? 5200 : 20000); this.lvl = Math.max(0, ...pw); this.heat = o.heat; set(this.out.gain, rate > 0 ? this.vol * TRIM[w] : 0, .06);
     if (w !== this.w) { this.w = w; this.next = null; if (this.lp) { set(this.lp.frequency, w === 'abyss' ? 620 : w === 'aurora' ? 9000 : 20000, .2); this.ws.curve = w === 'glitch' ? this.crush : null; } set(this.dl.delayTime, 60 / BPM[w] * .75, .3); this.held.forEach((h, i) => { const f = B[6][i]; if (f) h.o.frequency.setTargetAtTime(f, t0, .3); set(h.g.gain, f ? B[7] : 0, .5); }); }
     const k = w === 'entry' ? o.heat : 1, sw = w === 'sea' ? 1 + .6 * Math.sin(T * 1.55) : w === 'aurora' ? 1 + .7 * Math.sin(T * .9) : 1; set(this.lo.g.gain, B[0] * k); set(this.mi.g.gain, (B[1] * sw + .3 * o.lift) * k); set(this.mi.a.frequency, B[2] * (w === 'aurora' ? 1 + .35 * Math.sin(T * .7) : 1 + .25 * Math.sin(T * 1.3)) + 900 * o.lift); set(this.mi.a.Q, B[3]); set(this.hi.g.gain, B[4] * k + .12 * o.lift); set(this.hi.a.frequency, B[5]);
     this.cheer *= Math.exp(-dt * .9); if (w !== 'concert') this.cheer *= Math.exp(-dt * 3); set(this.cr.g.gain, w === 'concert' ? .035 + .26 * Math.min(1.6, this.cheer) * (.8 + .2 * Math.sin(T * 13)) : 0, .07); set(this.cr.a.frequency, 1150 + 500 * this.cheer, .1);
@@ -94,5 +114,5 @@ export class Score {
     if (rate < .85 || rate > 1.2) { this.next = null; return; } const st = T * BPM[w] / 15, i0 = Math.ceil(st); if (this.next == null || Math.abs(this.next - st) > 4) this.next = i0; while (this.next < st + .12 * BPM[w] / 15) { const t = (this.next - st) * 15 / BPM[w]; if (t > -.05) this.beat(w, this.next, t); this.next++; }
     if (o.u > o.D - .85 && this.gone !== o.visit && !o.stay) { this.gone = o.visit; this.whoosh(Math.max(.1, o.D - o.u - .06)); }
   }
-  mute() { if (!this.c) return; const t = this.now(); this.out.gain.setTargetAtTime(0, t, .05); this.w = null; if (this.lp) { this.lp.frequency.setTargetAtTime(20000, t, .1); this.ws.curve = null; } }
+  mute() { if (!this.c) return; const t = this.now(); for (const x of this.playing || []) { x.g.gain.setTargetAtTime(0, t, .05); try { x.s.stop(t + .3); } catch { } } this.playing = []; this.out.gain.setTargetAtTime(0, t, .05); this.w = null; if (this.lp) { this.lp.frequency.setTargetAtTime(20000, t, .1); this.pg.gain.setTargetAtTime(1, t, .1); this.ws.curve = null; } }
 }

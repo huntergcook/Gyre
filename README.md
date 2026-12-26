@@ -61,6 +61,7 @@ The mechanics match theory, and solo spin times, round lengths and blade tones l
 | `render.js`, `scars.js`, `trace.js` | drawing, marks cut into the metal, path-traced photos |
 | `lab.js`, `study.js` | experiments, theory checks, stored results |
 | `crazy.js`, `ride.js`, `worlds.js`, `crazysound.js` | crazy mode: particles, auras and hit effects, the journey, the places, the soundtrack |
+| `clash.js` | crazy mode's clashes: steel, plasma blades and lightning, synthesized in a worker |
 | `main.js`, `app.css`, `index.html` | interface |
 
 An independent project. Not affiliated with any toy maker.
