@@ -2,9 +2,9 @@
 import { build } from './parts.js'; import { BF, SF, HD } from './baker.js';
 const Q = 9;
 export class Player {
-  constructor(cfg, arena) { this.cfg = cfg; this.defs = cfg.specs.map(s => build(s)); this.ch = []; this.ev = []; this.t = 0; this.len = 0; this.done = false; this.over = null; this.g = cfg.env?.g ?? 9.81; this.spinFloor = arena.floorW || 0; this.bodies = []; this.stats = []; this.tops = cfg.specs.length; this.evi = 0; this.wear = cfg.specs.map(() => []); }
+  constructor(cfg, arena) { this.cfg = cfg; this.defs = cfg.specs.map(s => build(s)); this.ch = []; this.ev = []; this.t = 0; this.len = 0; this.done = false; this.over = null; this.g = cfg.env?.g ?? 9.81; this.spinFloor = arena.floorW || 0; this.bodies = []; this.stats = []; this.tops = cfg.specs.length; this.evi = 0; this.broke = {}; this.wear = cfg.specs.map(() => []); }
   worn(i) { let o = null; for (const w of this.wear[i]) { if (w.t > this.t) break; o = w; } return o; }
-  push(c) { if (c.W) for (const w of c.W) this.wear[w.i].push(w); this.ch.push(c); this.len = c.t1; for (const e of c.ev) this.ev.push(e); if (c.S.length) this.stats.push(c.S); if (c.done) { this.done = true; this.state = c.state; this.end = c.end; } if (c.over) this.over = c.over; }
+  push(c) { if (c.W) for (const w of c.W) this.wear[w.i].push(w); this.ch.push(c); this.len = c.t1; for (const e of c.ev) { this.ev.push(e); if (e.type === 'shatter') this.broke[e.a] = e.t; } if (c.S.length) this.stats.push(c.S); if (c.done) { this.done = true; this.state = c.state; this.end = c.end; } if (c.over) this.over = c.over; }
   // where round the blade top q was last struck, as a fraction of a turn
   lastHit(q, t) { const E = this.ev; let i = this._hi ?? 0; if (i >= E.length || (E[i] && E[i].t > t)) i = 0; while (i < E.length && E[i].t <= t) i++; this._hi = Math.max(0, i - 1); for (let k = i - 1, n = 0; k >= 0 && n < 60; k--, n++) { const e = E[k]; if (e.type === 'hit' && (e.a === q || e.b === q)) return e.a === q ? e.ia : e.ib; } return null; }
   find(t) { const C = this.ch; let a = 0, b = C.length - 1; while (a < b) { const m = (a + b + 1) >> 1; if (C[m].t0 <= t) a = m; else b = m - 1; } return a; }
@@ -12,7 +12,7 @@ export class Player {
   sample(t = this.t) {
     const c = this.ch[this.find(t)]; if (!c) return; const st = HD + c.nb * BF, F = c.F; let a = 0, b = c.n - 1; while (a < b) { const m = (a + b + 1) >> 1; if (F[m * st] <= t) a = m; else b = m - 1; }
     const o = a * st, p = Math.min(c.n - 1, a + 1) * st, t0 = F[o], h = F[p] - t0, dt = t - t0, k = h > 0 ? Math.min(1, dt / h) : 0;
-    if ((this.lid = [F[o + 3] + (F[p + 3] - F[o + 3]) * k, F[o + 4] + (F[p + 4] - F[o + 4]) * k, F[o + 5] + (F[p + 5] - F[o + 5]) * k], this.table = [F[o + 1] + (F[p + 1] - F[o + 1]) * k, F[o + 2] + (F[p + 2] - F[o + 2]) * k], this.bodies.length !== c.nb)) { this.bodies.length = Math.min(this.bodies.length, c.nb); for (let i = this.bodies.length; i < c.nb; i++) this.bodies.push({ s: new Float64Array(31) }); for (let i = 0; i < c.nb; i++) { const m = c.meta[i], d = this.defs[m.owner], y = this.bodies[i]; y.owner = m.owner; y.piece = m.piece; y.def = m.piece == null ? d : d.pieces[m.piece]; y.id = i; } }
+    if ((this.lid = [F[o + 3] + (F[p + 3] - F[o + 3]) * k, F[o + 4] + (F[p + 4] - F[o + 4]) * k, F[o + 5] + (F[p + 5] - F[o + 5]) * k], this.table = [F[o + 1] + (F[p + 1] - F[o + 1]) * k, F[o + 2] + (F[p + 2] - F[o + 2]) * k], this.bodies.length !== c.nb)) { this.bodies.length = Math.min(this.bodies.length, c.nb); for (let i = this.bodies.length; i < c.nb; i++) this.bodies.push({ s: new Float64Array(31) }); for (let i = 0; i < c.nb; i++) { const m = c.meta[i], d = this.defs[m.owner], y = this.bodies[i]; y.owner = m.owner; y.piece = m.piece; y.frag = m.frag || null; y.hub = !!m.hub; y.def = m.frag || (m.hub ? d.hub : m.piece == null ? d : d.pieces[m.piece]); y.id = i; } }
     for (let i = 0; i < c.nb; i++) {
       const u = o + HD + i * BF, v = p + HD + i * BF, y = this.bodies[i], s = y.s; for (let j = 0; j < 3; j++) { s[j] = F[u + j] + (F[v + j] - F[u + j]) * k; s[3 + j] = F[u + 3 + j]; }
       // blend the axis, then add the spin accumulated since the stored frame

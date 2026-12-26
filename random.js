@@ -5,12 +5,12 @@ export const GROUPS = { metal: 'Material', shape: 'Blade shape', base: 'Core and
 const PAINT = `e8402a 1b1d22 ffc247|2f6fd0 f2f4f7 ffb03a|12a594 12211f f6e7c1|f4b400 1c1c20 e6392f|d7263d f7f3ea 1b2a49|7a3ff2 15111f 6ff0d0|0b7fab f5efe0 ff6b35|2b2d42 ef233c edf2f4|ff7f50 23395b fff1d6|1f9d55 f7f7ef ffd23f|e84393 2b1230 ffe3f1|0d3b66 faf0ca f95738|a4161a 0b090a f5cb5c|3a86ff 111827 ff4d8d|f28482 1d3557 f1faee|8ac926 1c2321 fdfcdc|c77dff 240046 ffd166|ffffff 20242c 00a6fb|202124 ff5a1f ffd9a0|b5651d f8edd8 1d4e4a|00b4d8 03121f caf0f8|ff9f1c 2b1a4a f5f3f7|6b7f3a 1f1d16 f2c14e|e63946 a8dadc 1d3557`.split('|').map(x => x.split(' ').map(c => '#' + c));
 const ADJ = 'Cinder Salt Hollow Crooked Static Velvet Loud Paper Midnight Copper Restless Glass Bitter Sunken Lucky Rusted Silent Electric Feral Polar Marble Wicked Humming Tidal Dusty Scarlet Drifting Stubborn Molten Gilded'.split(' '), NOUN = 'Anvil Jackal Comet Lantern Thistle Magpie Kiln Piston Quarry Gimlet Bramble Tusk Halyard Ember Badger Cyclone Sundial Mantis Turbine Beetle Corsair Marlin Hornet Obelisk Rook Monsoon Dynamo Heron Cog Vandal'.split(' ');
 export const WILD = ['Tame', 'Wild', 'Crazy'];
-const REAL = Object.keys(METALS).filter(k => k !== 'abs' && !METALS[k].solid), ODD = Object.keys(METALS).filter(k => METALS[k].solid);
+const REAL = Object.keys(METALS).filter(k => k !== 'abs' && !METALS[k].solid && !METALS[k].brittle), ODD = Object.keys(METALS).filter(k => METALS[k].solid || METALS[k].brittle);
 export function randomTop(cur, locks = {}, rnd = Math.random, wild = 1) {
   const R = (a, b, s = 0) => { const v = a + rnd() * (b - a); return s ? +(Math.round(v / s) * s).toFixed(4) : v; }, I = (a, b) => a + Math.floor(rnd() * (b - a + 1)), P = l => l[Math.floor(rnd() * l.length) % l.length], C = p => rnd() < p; let s = null;
   for (let q = 0; q < 200; q++) {
     s = clone(cur); s.blurb = ''; delete s.serial; const b = s.blade;
-    if (!locks.metal) { b.metal = P(C([0, .3, .45][wild]) ? ODD : REAL); delete b.body; delete b.split; if (C(.22)) { const o = P(['aluminium', 'magnesium', 'titanium', 'zinc', 'steel'].filter(k => k !== b.metal)); b.body = o; b.split = R(1.5, 4.5, .1); } }
+    if (!locks.metal) { b.metal = P(C([0, .3, .45][wild]) ? ODD : REAL); delete b.body; delete b.split; b.pole = C(.5) ? 1 : -1; if (C(.22)) { const o = P(['aluminium', 'magnesium', 'titanium', 'zinc', 'steel'].filter(k => k !== b.metal)); b.body = o; b.split = R(1.5, 4.5, .1); } }
     const rho = METALS[b.metal].rho;
     if (!locks.shape) {
 const few = C(.55), W = wild; b.lobes = few ? I(2, 5) : I(5, W ? 14 : 12); b.R = R(23 - W, 25.5 + W * .8, .1); b.depth = few ? R(.6 + W * .5, 3 + W * 1.1, .1) : R(.3 + W * .3, 1.8 + W * .8, .1); b.span = few ? R(.2, .84, .02) : R(.15, .7, .02); b.rake = R(-.95, .95, .05); b.edge = R(.6, 2.4, .1); b.bevel = C(.5) ? 0 : I(-15 - W * 4, 15 + W * 4); b.inner = R(12.5 - W * .5, 16.5, .5); b.heavy = C(.08 * W) ? R(.2, .3 + W * .3, .1) : 0;
@@ -32,7 +32,7 @@ const c01 = v => Math.max(0, Math.min(1, v));
 // scores for the bars, all from the physics readout: weight, how long it should spin, floor grip, how hard the edge catches, resistance to bursting
 export function statsOf(s) {
   const b = s.blade, r = readout(s), t = TIPS[s.tip], ring = t.rings[0], arm = t.free ? .05 : (ring[0] + ring[1] * .12) * t.mu * (s.tip === 'rubber' ? 1.1 : 1);
-  return { weight: c01((r.mass - 20) / 70), stamina: c01(Math.sqrt(r.Ia / 32000) * (1 - .62 * c01(arm / .34)) + .12 - .05 * b.depth), grip: c01(Math.sqrt(r.drive / 3.1)), bite: c01(.12 + b.depth / 3.8 * (.45 + .35 * c01(1.1 - (b.span ?? 0)) + .3 * c01(b.rake)) + (b.rim === 'rubber' ? .2 : 0)), burst: c01((CORES[s.core].lock * 2e3 - 68) / 34 + (b.depth < 1 ? .15 : 0)) };
+  return { weight: c01((r.mass - 20) / 70), stamina: c01(Math.sqrt(r.Ia / 32000) * (1 - .62 * c01(arm / .34)) + .12 - .05 * b.depth), grip: c01(Math.sqrt(r.drive / 3.1)), bite: c01(.12 + b.depth / 3.8 * (.45 + .35 * c01(1.1 - (b.span ?? 0)) + .3 * c01(b.rake)) + (b.rim === 'rubber' ? .2 : 0)), burst: c01((CORES[s.core].lock * 2e3 - 92) / 46 + (b.depth < 1 ? .15 : 0)) };
 }
 export function kindOf(s) {
   const q = statsOf(s); if (s.blade.heavy > .15 || s.tip === 'rubber' && q.bite < .35) return 'Wild card';

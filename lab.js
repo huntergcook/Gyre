@@ -60,7 +60,7 @@ export const CHECKS = {
     return row('Two-lobe rotor, energy held over 1 s', 1, 1 - (hi - lo) / e0, '', 'Unequal transverse inertia, torque free (Euler equations)', 0.002);
   },
   precession() {
-    const d = build(S(2)), s = new Sim([d], FREE, { rho: 0, mu: 0 }), q = s.bodies[0].s, w = 6000 * TAU / 60, l = d.zc - 0.0007; s.launch(0, { rpm: 6000, tilt: 8, x: 0, y: 0, z: 0 }); s.run(4800);
+    const d = build(S(2)), s = new Sim([d], FREE, { flaws: 0, rho: 0, mu: 0 }), q = s.bodies[0].s, w = 6000 * TAU / 60, l = d.zc - 0.0007; s.launch(0, { rpm: 6000, tilt: 8, x: 0, y: 0, z: 0 }); s.run(4800);
     let a = 0, p = Math.atan2(q[20], q[19]); for (let i = 0; i < 3000; i++) { s.run(24); const n = Math.atan2(q[20], q[19]); a += wrap(n - p); p = n; }
     const mgl = d.m * 9.81 * l, c = Math.cos(8 * Math.PI / 180), J = d.It, H = d.Ia * w, exact = (H - Math.sqrt(H * H - 4 * J * mgl * c)) / (2 * J * c);
     return row('Gravity precession', exact, Math.abs(a) / 3, 'rad/s', 'Slow root of It W^2 cos t - Ia w W + m g l = 0', 0.02);
@@ -91,12 +91,12 @@ export const CHECKS = {
     hit(); return row('Second hit on the same spot', 0.999, hit(), '', 'Work-hardened metal stays elastic below its last peak force', 0.03);
   },
   orbit() {
-    const ar = makeArena({ shape: 'round', floor: 'ridge', pockets: 0, wall: 40, depth: 1 }), d = build(S(2)), s = new Sim([d], ar, { rho: 0, mu: 0 }), b = s.bodies[0]; s.launch(0, { rpm: 9000, tilt: 0, x: 0.03, y: 0, z: 0 }); let up = [], p = 0.03;
+    const ar = makeArena({ shape: 'round', floor: 'ridge', pockets: 0, wall: 40, depth: 1 }), d = build(S(2)), s = new Sim([d], ar, { flaws: 0, rho: 0, mu: 0 }), b = s.bodies[0]; s.launch(0, { rpm: 9000, tilt: 0, x: 0.03, y: 0, z: 0 }); let up = [], p = 0.03;
     while (up.length < 5 && s.t < 20) { s.step(); if (p < 0 && b.s[0] >= 0) up.push(s.t); p = b.s[0]; } const k = 0.05 / 0.06;
     return row('Frictionless swing across the dish', 2 * Math.PI / Math.sqrt(9.81 * k), (up.at(-1) - up[0]) / (up.length - 1), 's', 'T = 2 pi sqrt(1 / (g h\'\')), small amplitude', 0.02);
   },
   drive() {
-    const sp = S(0); const d = build(sp), s = new Sim([d], FREE, { rho: 0 }), b = s.bodies[0]; s.launch(0, { rpm: 9000, tilt: 9, x: 0, y: 0, z: 0 }); s.run(1200); const v0 = Math.hypot(b.s[3], b.s[4]); s.run(2400); const v1 = Math.hypot(b.s[3], b.s[4]);
+    const sp = S(0); const d = build(sp), s = new Sim([d], FREE, { flaws: 0, rho: 0 }), b = s.bodies[0]; s.launch(0, { rpm: 9000, tilt: 9, x: 0, y: 0, z: 0 }); s.run(1200); const v0 = Math.hypot(b.s[3], b.s[4]); s.run(2400); const v1 = Math.hypot(b.s[3], b.s[4]);
     const w = b.spin, rd = d.tipRings[0].rd, sn = Math.sin(9 * Math.PI / 180), f = sn / Math.sqrt(sn * sn + MODEL.seat ** 2), pr = rd * (1 - f) + 3e-4, vs = w * rd * f, a = d.tipRings[0].mu * 9.81 * vs / (vs + 8 / (3 * Math.PI) * pr * w);
     return row('Thrust of a flat tip leaning 9 degrees', a, (v1 - v0) / 0.1, 'm/s^2', 'mu g with sliding shared against drilling (Contensou)', 0.06);
   },
@@ -106,7 +106,7 @@ export const CHECKS = {
     const lost = s.bodies.reduce((a, b) => a + b.loss[0] + b.loss[1] + b.loss[2] + b.loss[3], 0); return row('Energy ledger, 6 s of real battle', e0 - s.energy(), lost, 'J', 'Friction, air, clashes and walls must add up to what is missing', 0.02);
   },
   equalise() {                                              // two rubbing discs, opposite spins: rim speeds must meet
-    const mk = sp => { const q = S(3); q.blade.depth = 1e-3; q.spin = sp; return build(q); }, A = mk(1), B = mk(1), s = new Sim([A, B], FREE, { g: 0, rho: 0, bursts: false }), [a, b] = s.bodies; const x = A.Rm - 2e-5;
+    const mk = sp => { const q = S(3); q.blade.depth = 1e-3; q.spin = sp; return build(q); }, A = mk(1), B = mk(1), s = new Sim([A, B], FREE, { flaws: 0, g: 0, rho: 0, bursts: false }), [a, b] = s.bodies; const x = A.Rm - 2e-5;
     s.launch(0, { rpm: 6000, x: -x, y: 0, z: 1 }); s.launch(1, { rpm: 3000, x: x, y: 0, z: 1 }); const h = a.s[8] - b.s[8];
     for (let i = 0; i < RATE / 20; i++) { s.step(); for (const [o, g] of [[a, -1], [b, 1]]) { o.s[6] = o.s[7] = 0; o.s[0] = g * x; o.s[1] = 0; o.s[3] = o.s[4] = o.s[5] = 0; } }
     return row('Clutched rims settle at', 1500, (a.spin - b.spin) / 2 * 30 / Math.PI, 'rpm', 'Fixed axles: equal and opposite rim impulses conserve w1 - w2', 0.03);

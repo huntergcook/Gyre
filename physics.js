@@ -7,7 +7,7 @@
 // * Tip friction couples sliding and drilling (Contensou / Zhuravlev, first-order Pade).
 //   That is what makes a fast top skate and a flat tip drive itself round the bowl.
 import * as dm from './dmath.js';
-import { N, TIPS } from './parts.js';
+import { N, TIPS, fragment } from './parts.js';
 import { solveModes } from './modes.js';
 export const RATE = 24000, DT = 1 / RATE;
 const TAU = Math.PI * 2, K8 = 8 / (3 * Math.PI);
@@ -62,14 +62,15 @@ export function makeBody(def0, id) {
   const def = { ...def0 };                                 // own copy: chips and cracks change mass and balance
   // dI = half the difference of the in-plane second moments; principal axis 1 has the smaller inertia
   const dI = def.dI || 0, i1 = 1 / (def.It - dI), i2 = 1 / (def.It + dI), as = dI > 0.004 * def.It;
-  return {
+  const b = {
     d3: as ? (i1 - i2) / 2 : 0, cp: dm.cos(def.psi || 0), sp: dm.sin(def.psi || 0),
     def, id, s: new Float64Array(31), iIa: 1 / def.Ia, iIt: as ? (i1 + i2) / 2 : 1 / def.It, im: 1 / def.m,
     alive: true, active: true, owner: id, lockPhi: 0, slip: 0, clicks: 0, bladeT: 0, downT: 0, spin: 0, tilt: 0, grounded: 0, onRail: 0, railT: 0,
     c: def.c && { ...def.c, R: def.c.R.slice(), nx: def.c.nx.slice(), ny: def.c.ny.slice() }, hard: new Float32Array(N), dent: 0, dentMax: 0, Rm: def.Rm, burr: 0, chipM: 0, chips: 0, tw: 0, tww: 0, tipV: 0, warm: 0, cr: null, shed: [], snaps: 0, trM: 0,
     loss: new Float64Array(4),               // joules lost to: floor, air, hits, walls
-    dealt: 0, hits: 0, peakHit: 0, fin: null, finT: 0, tipP: new Float64Array(4), aud: 0,
+    dealt: 0, hits: 0, peakHit: 0, fin: null, finT: 0, tipP: new Float64Array(4), aud: 0, ro: new Float64Array(4), coreT: 0,
   };
+  b.slab = [b, ...(def.slabs || []).map(q => ({ s: b.s, def: { ...q }, c: q.c, Rm: q.c.max + 1e-5, low: q.part !== 'trim', kind: q.part }))]; return b;
 }
 
 // Metal rubbing plastic fast softens its surface, so friction falls with speed towards 0.14 and no lower (Rabinowicz, Suh and Carignan 1978).
@@ -139,7 +140,8 @@ function jointStep(b, dt) {
     const mc = j.mc - j.mt; sb += cup(j.y, j.u, C[0] / j.mt - fx / mc, C[1] / j.mt - fy / mc, C[2] / j.mt - fz / mc, W, LOOSE.tip * j.k, j.K1, j.mt * mc / j.mc, j.z2, j.fr, h, 0);
     if (j.tr) { const mr = j.tr * (j.mb - j.tr) / j.mb; sb += cup(j.w, j.o, -(B[0] - fx) / j.mb, -(B[1] - fy) / j.mb, -(B[2] - fz) / j.mb, W, LOOSE.trim * j.k, j.K2, mr, j.z2, j.fr, h, 0.15); }
   }
-  B.fill(0); C.fill(0); j.A += sa / n; j.B += sb / n;
+  B.fill(0); C.fill(0); j.A += sa / n; j.B += sb / n; const e = Math.min(1, dt / 3e-4), mf = b.mf;      // where the tip has ended up, in the blade's own axes: seat of the core in the blade, of the tip in the core, and what assembly left crooked
+  if (mf) { const o = b.ro, c = 1 - j.fb; o[0] += (c * x[0] + j.y[0] + mf[0] - o[0]) * e; o[1] += (c * x[1] + j.y[1] + mf[1] - o[1]) * e; o[2] += ((1 - j.ft) * x[3] + mf[2] - o[2]) * e; o[3] += ((1 - j.ft) * x[4] + mf[3] - o[3]) * e; }
 }
 const jointE = b => { const j = b.jt, x = j.x, v = j.v, q = Math.max(0, Math.sqrt(x[0] * x[0] + x[1] * x[1]) - LOOSE.side * j.k), t = Math.sqrt(x[3] * x[3] + x[4] * x[4]) * j.L, up = Math.max(0, x[2] + t - LOOSE.up * j.k), dn = Math.max(0, t - x[2]); return 0.5 * (j.mu * (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) + j.Im * (v[3] * v[3] + v[4] * v[4]) + j.K0 * (q * q + 0.6 * (up * up + dn * dn))); };
 export { jointE };
@@ -155,7 +157,7 @@ export const MODEL = {
   loss: 0.88,   // restitution of that mounting alone. What the blades lose to ringing is worked out separately (flex)
   play: 1,      // how loosely the parts fit: 0 is glued, 1 is a new toy, 2 to 3 is well used
   flex: 1,      // blades bend and ring under the hit. 0 makes them rigid
-  seat: 0.08,   // rad, lean at which a flat tip's load has walked out to its edge. Fitted to filmed attacker speeds
+  seat: 0.12,   // rad, lean at which a flat tip's load has walked out to its edge. Fitted to filmed attacker speeds
   grip: 1,      // tip friction multiplier
   rail: 1,      // stiffness of the rail teeth, times 60 kN/m
   Ms: 0.8,      // kg, stadium (published weights run 550 to 810 g). 0 bolts it down
@@ -176,7 +178,7 @@ export function contactModel(m1, m2, o = MODEL) {
   const Es = 1e9 / ((1 - dm.ip(m1.nu, 2)) / m1.E + (1 - dm.ip(m2.nu, 2)) / m2.E), Rc = o.rc * 1e-3 / 2;
   const y1 = syd(m1), y2 = syd(m2), py = 2.8e6 * Math.min(y1, y2), Cs = 2 / o.ks, Cp = 1 / (2 * Math.PI * Rc * py);
   const Fr = 600, d = dm.pow(Fr / (4 / 3 * Es * Math.sqrt(Rc)), 2 / 3), Ch = Math.min(d, 0.0006) / Fr;   // Hertz, linearised at 600 N
-  const kel = 1 / (Cs + Ch), Ct = Cs + Cp + Ch, el = Math.min(m1.loss || 1, m2.loss || 1), e = Math.max(0.05, o.loss * el * Math.sqrt(1 - Cp / Ct));
+  const kel = 1 / (Cs + Ch), Ct = Cs + Cp + Ch, l2 = (m1.loss || 1) * (m2.loss || 1), el = l2 > 1 ? Math.min(l2, 0.97 / o.loss) : l2, e = Math.max(0.05, o.loss * el * Math.sqrt(1 - Cp / Ct));
   return { k: 1 / Ct, kel, kp: 1 / Cp, zm: zeta(o.loss * el), soft: y1 === y2 ? 0 : y1 < y2 ? 1 : 2, pc: Math.min(py, Es / 10), eff: Math.sqrt(m1.k * m1.rho * m1.cp) + Math.sqrt(m2.k * m2.rho * m2.cp), dT: Math.max(15, Math.min(m1.Tm, m2.Tm) - 293), al: Math.max(m1.k / (m1.rho * m1.cp), m2.k / (m2.rho * m2.cp)), e, Cp, Cs, Ch, py, dent: F => F * Cp };
 }
 // Damping ratio that yields restitution e for a spring-dashpot that cannot pull (Schwager & Poschel 2007)
@@ -184,6 +186,8 @@ export function zeta(e) {
   const f = z => { const w = Math.sqrt(1 - z * z); return dm.exp(-(z / w) * (z < Math.SQRT1_2 ? Math.PI - dm.atan2(2 * z * w, 1 - 2 * z * z) : dm.atan2(2 * z * w, 2 * z * z - 1))); };
   let a = 0, b = 0.995; for (let i = 0; i < 40; i++) { const m = (a + b) / 2; if (f(m) > e) a = m; else b = m; } return (a + b) / 2;
 }
+const C6 = [1, 0.5, -0.5, -1, -0.5, 0.5], S6 = [0, 0.8660254037844386, 0.8660254037844386, 0, -0.8660254037844386, -0.8660254037844386], mb = new Float64Array(30);
+const RP = [262, 118, 2.5e-5, -91, 205, 3.2e-5, 77, -112, 4.5e-5];      // three ripples, 22 to 46 mm long
 export class Sim {
   constructor(defs, arena, opt = {}) {
     this.arena = arena; this.g = opt.g ?? 9.81; this.rho = opt.rho ?? 1.2; this.muK = opt.mu ?? 1; this.lockK = opt.lock ?? 1;
@@ -193,21 +197,22 @@ export class Sim {
     this.rand = rng(opt.seed || 1); this.av = new Float64Array(this.tops * 3 + 2);              // sound channels: force on each top, on the walls, on the floor
     this.burstsOn = opt.bursts !== false;
     this.model = { ...MODEL, ...(opt.model || {}) }; this.laws = new Map(); this.fid = opt.fid || 1; this.fine = opt.fine || 2; this.record = !!opt.record; this.airK = opt.air || 1; this.film = FILMS[opt.film] || FILMS.clean; this.pol = new Float32Array(48).fill(opt.polish || 0); this.wallModes(); this.seat2 = this.model.seat * this.model.seat; this.ls = arena.lid ? { z: 0, a: 0, b: 0, vz: 0, va: 0, vb: 0, F: 0, A: 0, B: 0, on: 0, clip: [1, 1, 1, 1], off: false } : null; this.su = [0, 0, 0, 0, 0, 0];      // stadium: position, velocity, anchor of its feet
-    const fl0 = opt.flaws ?? 1; this.bodies.forEach((b, i) => this.asBuilt(b, fl0, opt.worn && opt.worn[i])); for (const d of defs) for (const q of [d, ...(d.pieces || [])]) q.uid = q.uid || ++UID;
+    const fl0 = opt.flaws ?? 1; this.bodies.forEach((b, i) => this.asBuilt(b, fl0, opt.worn && opt.worn[i])); for (const d of defs) for (const q of [d, ...(d.hub ? [d.hub] : []), ...(d.slabs || []), ...(d.pieces || [])]) q.uid = q.uid || ++UID;
   }
   // No two castings are identical: low-order waviness, uneven density, and pores that later seed cracks. Then any damage kept from earlier battles.
   asBuilt(b, k, w) {
     const d = b.def, C = b.c, n = d.lobes || 1; let h = 7; const sp = d.spec; if (sp) for (const ch of (sp.name || '') + (sp.serial || b.id)) h = (h * 31 + ch.charCodeAt(0)) | 0; const r = rng(h ^ 0x5bd1), g = () => { const u = r() + r() + r() + r() - 2; return u * 1.73; };
     if (k > 0 && d.ringM) {
       for (let q = 1; q <= 5; q++) { const a = 3e-5 * k * g() / q, ph = r() * TAU; for (let i = 0; i < N; i++) C.R[i] += a * dm.cos(q * i * TAU / N + ph); } for (let i = 0; i < N; i++) slope(C, i);
-      d.cx += 1.8e-5 * k * g(); d.cy += 1.8e-5 * k * g();
+      d.cx += 8e-5 * k * g(); d.cy += 8e-5 * k * g(); b.mf = [7e-5 * k * g(), 7e-5 * k * g(), 0.005 * k * g(), 0.005 * k * g()]; b.ro.set(b.mf);
     }
+    this.flK = k; if (w && w.bent) b.ro.set(b.mf = w.bent.slice());
     const a0 = d.met && d.met.ft ? dm.ip(d.met.Kc / (1.12 * d.met.ft), 2) / Math.PI : d.met ? (d.base === d.met && d.met.Tm === 654 ? 1.5e-4 : d.met.Kc < 15 ? 3e-5 : 5e-5) : 5e-5; b.cr = Float64Array.from({ length: n }, () => a0 * dm.exp(0.6 * g()) * Math.max(0.2, k)); b.R0 = C.R.slice(); b.Rm = Math.max(...C.R) + 1e-5;
     if (d.ringM && this.model.flex > 0 && sp) b.md = flexSet(d);
     b.fit = (w && w.fit) || 1; if (d.ringM && sp && this.model.play > 0) { b.jt = jointSet(d, this.model.play * b.fit); if (b.jt) Object.assign(b.jt, { z: zeta(this.model.jointE ?? 0.70), z2: zeta(this.model.jointE ?? 0.76), fr: this.model.jointE === 1 ? 0 : 0.25, pre: this.model.jointE === 1 ? 0 : 1.5 }); }
-    if (w) { for (let i = 0; i < N; i++) { C.R[i] += (w.dR[i] || 0) * 1e-6; b.hard[i] = w.hard[i] || 0; } for (let i = 0; i < N; i++) slope(C, i); b.Rm = Math.max(...C.R) + 1e-5; w.cr.forEach((v, i) => { if (i < n) b.cr[i] = v; }); b.tipV = w.tipV || 0; b.dentMax = w.max || 0; b.snaps = w.snaps || 0; b.chips = w.chips || 0; b.chipM = w.chipM || 0; for (const q of w.shed || []) this.lose(b, ...q, true); }
+    if (w) { for (let i = 0; i < N; i++) { C.R[i] += (w.dR[i] || 0) * 1e-6; b.hard[i] = w.hard[i] || 0; } for (let i = 0; i < N; i++) slope(C, i); b.Rm = Math.max(...C.R) + 1e-5; w.cr.forEach((v, i) => { if (i < n) b.cr[i] = v; }); b.tipV = w.tipV || 0; b.lme = w.lme || 0; b.dentMax = w.max || 0; b.snaps = w.snaps || 0; b.chips = w.chips || 0; b.chipM = w.chipM || 0; for (const q of w.shed || []) this.lose(b, ...q, true); }
   }
-  wornState(b) { return b.broke ? null : { fit: +Math.min(1.7, (b.fit || 1) + 0.0012 * Math.min(40, b.hits)).toFixed(4), dR: Array.from(b.c.R, (v, i) => Math.round((v - b.R0[i]) * 1e6)), hard: Array.from(b.hard, v => Math.round(v)), cr: Array.from(b.cr), tipV: b.tipV, shed: b.shed, max: b.dentMax, snaps: b.snaps, chips: b.chips, chipM: b.chipM }; }
+  wornState(b) { return b.broke ? null : { lme: b.lme || 0, bent: b.mf && b.mf.map(v => +v.toFixed(6)), fit: +Math.min(1.7, (b.fit || 1) + 0.0012 * Math.min(40, b.hits)).toFixed(4), dR: Array.from(b.c.R, (v, i) => Math.round((v - b.R0[i]) * 1e6)), hard: Array.from(b.hard, v => Math.round(v)), cr: Array.from(b.cr), tipV: b.tipV, shed: b.shed, max: b.dentMax, snaps: b.snaps, chips: b.chips, chipM: b.chipM }; }
   // Remove mass dm at polar position (r, th) on the blade: mass, inertia and centre of mass all move, so a damaged top runs out of balance.
   lose(b, dmass, r, th, quiet) {
     const d = b.def, s = b.s, m1 = d.m - dmass, gx = r * dm.cos(th), gy = r * dm.sin(th), zb = (d.zlo + d.zhi) / 2, nx = (d.m * d.cx - dmass * gx) / m1, ny = (d.m * d.cy - dmass * gy) / m1, nz = (d.m * d.zc - dmass * zb) / m1;
@@ -239,23 +244,25 @@ export class Sim {
     const s = b.s, d = b.def, ar = this.arena, up = s[A + 2] < 0 ? -1 : 1;
     const ox = s[X] - s[E1] * d.cx - s[E2] * d.cy, oy = s[X + 1] - s[E1 + 1] * d.cx - s[E2 + 1] * d.cy, oz = s[X + 2] - s[E1 + 2] * d.cx - s[E2 + 2] * d.cy;
     const w2 = this.spinFloor, wear = this.model.wear * 1e-3; let load = 0;
-    const nT = d.tipRings.length, nH = d.hull.length;
+    const nT = d.tipRings.length, nH = d.hull.length, run = b.mf && this.flK > 0;
     const needHull = nT === 0 || s[A + 2] < 0.988 || s[X] * s[X] + s[X + 1] * s[X + 1] > ar.steep2;
     for (let i = 0, n = needHull ? nT + nH : nT; i < n; i++) {
       const g = i < nT ? d.tipRings[i] : d.hull[i - nT], h = g.z - d.zc;
-      let px = ox + s[A] * h, py = oy + s[A + 1] * h, pz = oz + s[A + 2] * h;
-      ar.floor(px, py, fl);
+      // the tip and core run on their own axis, a little beside the blade's and a little crooked to it
+      let A0 = s[A], A1 = s[A + 1], A2 = s[A + 2], px = ox + A0 * h, py = oy + A1 * h, pz = oz + A2 * h; const low = i <= nT && run;
+      if (low) { const o = b.ro, dz = g.z - d.zlo, u = o[0] + o[3] * dz, v = o[1] - o[2] * dz; px += s[E1] * u + s[E2] * v; py += s[E1 + 1] * u + s[E2 + 1] * v; pz += s[E1 + 2] * u + s[E2 + 2] * v; A0 += o[3] * s[E1] - o[2] * s[E2]; A1 += o[3] * s[E1 + 1] - o[2] * s[E2 + 1]; A2 += o[3] * s[E1 + 2] - o[2] * s[E2 + 2]; const q = 1 / Math.sqrt(A0 * A0 + A1 * A1 + A2 * A2); A0 *= q; A1 *= q; A2 *= q; }
+      ar.floor(px, py, fl); if (low) this.ripple(px, py, fl);
       const gz = 1 / Math.sqrt(1 + fl[1] * fl[1] + fl[2] * fl[2]); let nx = -fl[1] * gz, ny = -fl[2] * gz, nz = gz;
       const R0 = g.rim ? d.Rm : g.rd, rf = g.rim ? 0 : g.rf;
       if ((pz - fl[0]) * nz > R0 + rf + 0.001) continue;
-      const ca = nx * s[A] + ny * s[A + 1] + nz * s[A + 2];
-      let ux = -(nx - ca * s[A]), uy = -(ny - ca * s[A + 1]), uz = -(nz - ca * s[A + 2]);
+      const ca = nx * A0 + ny * A1 + nz * A2;
+      let ux = -(nx - ca * A0), uy = -(ny - ca * A1), uz = -(nz - ca * A2);
       const sn = Math.sqrt(ux * ux + uy * uy + uz * uz) + 1e-12; ux /= sn; uy /= sn; uz /= sn;
       const f = sn / Math.sqrt(sn * sn + (i < nT ? this.seat2 : 4e-4));          // pressure centre walks to the edge within ~1 degree of tilt
       let R = R0;
       if (g.rim) { let a = atan2f(ux * s[E2] + uy * s[E2 + 1] + uz * s[E2 + 2], ux * s[E1] + uy * s[E1 + 1] + uz * s[E1 + 2]) / TAU * N; if (a < 0) a += N; R = b.c.R[a | 0] || R; }
       px += ux * R * f - nx * rf; py += uy * R * f - ny * rf; pz += uz * R * f - nz * rf;
-      if (R0 > 0.003) { ar.floor(px, py, fl); const q = 1 / Math.sqrt(1 + fl[1] * fl[1] + fl[2] * fl[2]); nx = -fl[1] * q; ny = -fl[2] * q; nz = q; }
+      if (R0 > 0.003) { ar.floor(px, py, fl); if (low) this.ripple(px, py, fl); const q = 1 / Math.sqrt(1 + fl[1] * fl[1] + fl[2] * fl[2]); nx = -fl[1] * q; ny = -fl[2] * q; nz = q; }
       let dep = (fl[0] - pz) * nz; if (dep <= 0 || dep > 0.012) continue;      // deeper than this means beside the stadium, not on it
       if (dep > 0.003) dep = 0.003;
       const rx = px - s[X], ry = py - s[X + 1], rz = pz - s[X + 2];
@@ -300,6 +307,8 @@ export class Sim {
     b.grounded = load;
     if (ar.rail && d.gear) this.rail(b);
   }
+  // A moulded floor is not perfectly true: a few hundredths of a millimetre of sink and warp over a couple of centimetres. Estimated size.
+  ripple(x, y, f) { const k = this.flK; for (let i = 0; i < 9; i += 3) { const kx = RP[i], ky = RP[i + 1], a = RP[i + 2] * k, p = kx * x + ky * y + i; f[0] += a * dm.sin(p); const c = a * dm.cos(p); f[1] += c * kx; f[2] += c * ky; } }
   // Friction of the floor at a point: surface film (dust, oil, damp) with patchiness, and polishing where tips have rubbed
   floorMu(x, y, work) {
     const q = this.film, r = Math.min(47, Math.sqrt(x * x + y * y) * 240 | 0), p = this.pol[r] += work; let f = q[0] * (1 - 0.16 * p / (p + 12));
@@ -341,6 +350,7 @@ export class Sim {
     this.solid(b, px, py, pz, -nx, -ny, 0, best, 0.16, 0.42, key); return true;
   }
   solid(b, px, py, pz, nx, ny, nz, dep, mu, e, key) {        // contact with something immovable
+    if (b.ring) e *= 0.45;      // a splinter lands on a corner, and the corner crumbles: most of the bounce goes into that
     if (!this.entering(key, dep)) return;
     const s = b.s, d = b.def, rx = px - s[X], ry = py - s[X + 1], rz = pz - s[X + 2], k = this.model.kw;               // clamped 2 mm polycarbonate sheet bends: 16 pi D / a^2 is about 1e5 N/m
     let vx = s[V] + s[W + 1] * rz - s[W + 2] * ry, vy = s[V + 1] + s[W + 2] * rx - s[W] * rz, vz = s[V + 2] + s[W] * ry - s[W + 1] * rx;
@@ -435,7 +445,7 @@ export class Sim {
     const vx = s[E2] * q[E1] + s[E2 + 1] * q[E1 + 1] + s[E2 + 2] * q[E1 + 2], vy = s[E2] * q[E2] + s[E2 + 1] * q[E2 + 1] + s[E2 + 2] * q[E2 + 2], vz = s[E2] * q[A] + s[E2 + 1] * q[A + 1] + s[E2 + 2] * q[A + 2];
     const wx = s[A] * q[E1] + s[A + 1] * q[E1 + 1] + s[A + 2] * q[E1 + 2], wy = s[A] * q[E2] + s[A + 1] * q[E2 + 1] + s[A + 2] * q[E2 + 2], wz = s[A] * q[A] + s[A + 1] * q[A + 1] + s[A + 2] * q[A + 2];
     const bx = -(dx * q[E1] + dy * q[E1 + 1] + dz * q[E1 + 2]), by = -(dx * q[E2] + dy * q[E2 + 1] + dz * q[E2 + 2]), bz = -(dx * q[A] + dy * q[A + 1] + dz * q[A + 2]);
-    const rows = wz > 0.995 && Math.abs(bz) < 0.0012 ? 1 : 3;
+    const rows = wz > 0.995 && Math.abs(bz) < 0.0012 && !a.low && !b.low && a.kind !== 'trim' && b.kind !== 'trim' ? 1 : 3;
     for (let r = 0; r < rows; r++) {
       const zz = (d.zhi + d.zlo) / 2 - d.zc + (rows === 1 ? 0 : (r - 1) * ha * 0.92);
       const ox = bx + wx * zz - ux * d.cx - vx * d.cy + e.cx, oy = by + wy * zz - uy * d.cx - vy * d.cy + e.cy, oz = bz + wz * zz - uz * d.cx - vz * d.cy - zmB;
@@ -453,6 +463,53 @@ export class Sim {
       }
     }
   }
+  // Magnets. Each blade is six small dipoles round its ring, so near and far sides pull differently and tops get tipped and swung, not just tugged.
+  //   permanent magnet: moment = Br V / mu0 along its axis (north up or down)
+  //   iron and nickel: moment induced along the field, 4 V B / mu0 for a flat ring, up to saturation at 1.6 MA/m
+  //   other conductors: eddy currents oppose motion through the field, force = -k sigma V B^2 v. k = 0.15 stands for loops that can't close properly (an estimate)
+  magnets(a, b) {
+    const m1 = a.def.met, m2 = b.def.met, s = a.s, q = b.s, dx = q[X] - s[X], dy = q[X + 1] - s[X + 1], dz = q[X + 2] - s[X + 2]; if (dx * dx + dy * dy + dz * dz > 0.03) return; const both = m1.Br && m2.Br, D = 6, dt = this.dt;
+    for (const [M, O, mm, mo] of both ? [[a, b, m1, m2]] : m1.Br ? [[a, b, m1, m2]] : [[b, a, m2, m1]]) {
+      const u = M.s, w = O.s, V1 = M.def.ringM / mm.rho / D, V2 = O.def.ringM / mo.rho / D, r1 = (M.def.Rm + M.def.rin) / 2, r2 = (O.def.Rm + O.def.rin) / 2, p1 = mm.Br * V1 / 1.2566e-6 * (M.def.spec.blade.pole || 1), p2 = both ? mo.Br * V2 / 1.2566e-6 * (O.def.spec.blade.pole || 1) : 0, zm = (M.def.zlo + M.def.zhi) / 2 - M.def.zc, zo = (O.def.zlo + O.def.zhi) / 2 - O.def.zc;
+      const ax = u[A] * p1, ay = u[A + 1] * p1, az = u[A + 2] * p1, dvx = w[V] - u[V], dvy = w[V + 1] - u[V + 1], dvz = w[V + 2] - u[V + 2];
+      for (let j = 0; j < D; j++) {
+        const c2 = C6[j] * r2, s2 = S6[j] * r2, ox = w[E1] * c2 + w[E2] * s2 + w[A] * zo, oy = w[E1 + 1] * c2 + w[E2 + 1] * s2 + w[A + 1] * zo, oz = w[E1 + 2] * c2 + w[E2 + 2] * s2 + w[A + 2] * zo, X2 = w[X] + ox, Y2 = w[X + 1] + oy, Z2 = w[X + 2] + oz; let bx = 0, by = 0, bz = 0;
+        for (let i = 0; i < D; i++) { const c1 = C6[i] * r1, s1 = S6[i] * r1, px = u[X] + u[E1] * c1 + u[E2] * s1 + u[A] * zm; const rx = X2 - px, ry = Y2 - (u[X + 1] + u[E1 + 1] * c1 + u[E2 + 1] * s1 + u[A + 1] * zm), rz = Z2 - (u[X + 2] + u[E1 + 2] * c1 + u[E2 + 2] * s1 + u[A + 2] * zm), r2i = 1 / (rx * rx + ry * ry + rz * rz + 2.5e-5), ri = Math.sqrt(r2i), g = 1e-7 * ri * r2i, md = 3 * (ax * rx + ay * ry + az * rz) * r2i; mb[i * 5] = rx; mb[i * 5 + 1] = ry; mb[i * 5 + 2] = rz; mb[i * 5 + 3] = r2i; mb[i * 5 + 4] = ri; bx += g * (md * rx - ax); by += g * (md * ry - ay); bz += g * (md * rz - az); }
+        let mx, my, mz; const B2 = bx * bx + by * by + bz * bz; if (both) { mx = w[A] * p2; my = w[A + 1] * p2; mz = w[A + 2] * p2; } else { const k = mo.iron ? Math.min(4 / 1.2566e-6, 1.6e6 / Math.sqrt(B2 + 1e-12)) * V2 * mo.iron : 0; mx = bx * k; my = by * k; mz = bz * k; }
+        if (mx || my || mz) for (let i = 0; i < D; i++) {        // force between two dipoles, applied where each one sits
+          const rx = mb[i * 5], ry = mb[i * 5 + 1], rz = mb[i * 5 + 2], r2i = mb[i * 5 + 3], ri = mb[i * 5 + 4], k = 3e-7 * r2i * r2i * ri, m1r = ax * rx + ay * ry + az * rz, m2r = mx * rx + my * ry + mz * rz, mm12 = ax * mx + ay * my + az * mz, h = mm12 - 5 * m1r * m2r * r2i;
+          const fx = k * (m1r * mx + m2r * ax + h * rx), fy = k * (m1r * my + m2r * ay + h * ry), fz = k * (m1r * mz + m2r * az + h * rz); O.loss[2] -= this.push(O, X2, Y2, Z2, fx, fy, fz) * dt * 0; this.push(M, X2 - rx, Y2 - ry, Z2 - rz, -fx, -fy, -fz);
+        }
+        if (both) { const tx = my * bz - mz * by, ty = mz * bx - mx * bz, tz = mx * by - my * bx; w[T] += tx; w[T + 1] += ty; w[T + 2] += tz; u[T] -= tx * 0; }
+        else if (mo.sig > 0) { const vx = dvx + w[W + 1] * oz - w[W + 2] * oy, vy = dvy + w[W + 2] * ox - w[W] * oz, vz = dvz + w[W] * oy - w[W + 1] * ox, k = Math.min(0.15 * mo.sig * 1e6 * V2 * B2, 0.05 * O.def.m / dt), P = -this.push(O, X2, Y2, Z2, -k * vx, -k * vy, -k * vz) * dt; O.loss[2] += P; O.warm += k * (vx * vx + vy * vy + vz * vz) * dt / (O.def.ringM * mo.cp); this.push(M, X2, Y2, Z2, k * vx, k * vy, k * vz); }
+      }
+    }
+  }
+  // Any part of one top against any part of the other. Blade on blade is handled in full by pair(); everything else is plastic, which only flexes and rubs.
+  parts(a, b) {
+    if (a.piece != null && a.owner === b.owner && this.n - a.born < 4800) return; const s = a.s, q = b.s, wz = Math.abs(s[A] * q[A] + s[A + 1] * q[A + 1] + s[A + 2] * q[A + 2]), sw = Math.sqrt(Math.max(0, 1 - wz * wz));
+    for (let i = 0; i < a.slab.length; i++) for (let j = 0; j < b.slab.length; j++) {
+      if (!i && !j) continue; const P = a.slab[i], R = b.slab[j], ma = (P.def.zlo + P.def.zhi) / 2 - a.def.zc, mb = (R.def.zlo + R.def.zhi) / 2 - b.def.zc, ha = (P.def.zhi - P.def.zlo) / 2, hb = (R.def.zhi - R.def.zlo) / 2;
+      const dx = q[X] + q[A] * mb - s[X] - s[A] * ma, dy = q[X + 1] + q[A + 1] * mb - s[X + 1] - s[A + 1] * ma, dz = q[X + 2] + q[A + 2] * mb - s[X + 2] - s[A + 2] * ma, h = Math.abs(dx * s[A] + dy * s[A + 1] + dz * s[A + 2]);
+      if (h > ha + hb * wz + R.Rm * sw) continue; const l = P.Rm + R.Rm * (wz > 0.999 ? 1 : 1) + hb * sw; if (dx * dx + dy * dy + dz * dz - h * h > l * l) continue;
+      for (const [B, S] of [[a, P], [b, R]]) if (S !== B) { const e = S.def; e.zc = B.def.zc; e.cx = B.def.cx; e.cy = B.def.cy; if (S.low && B.ro) { e.cx -= B.ro[0]; e.cy -= B.ro[1]; } }
+      for (let k = 0; k < 8; k++) c[k] = 0; this.probe(P, R, 1); this.probe(R, P, -1); if (c[0] > 0) this.bump(a, b, P, R, a.id * 64 + b.id + 10000 * (i * 8 + j + 1));
+    }
+  }
+  bump(a, b, P, R, key) {
+    const s = a.s, q = b.s, iw = 1 / c[0], px = c[1] * iw, py = c[2] * iw, pz = c[3] * iw, nl = Math.sqrt(c[4] * c[4] + c[5] * c[5] + c[6] * c[6]); if (nl < 1e-12) return; const nx = c[4] / nl, ny = c[5] / nl, nz = c[6] / nl, dep = Math.min(c[7], 0.003); if (!this.entering(key, c[7])) return;
+    const ax = px - s[X], ay = py - s[X + 1], az = pz - s[X + 2], bx = px - q[X], by = py - q[X + 1], bz = pz - q[X + 2];
+    let vx = s[V] + s[W + 1] * az - s[W + 2] * ay - (q[V] + q[W + 1] * bz - q[W + 2] * by), vy = s[V + 1] + s[W + 2] * ax - s[W] * az - (q[V + 1] + q[W + 2] * bx - q[W] * bz), vz = s[V + 2] + s[W] * ay - s[W + 1] * ax - (q[V + 2] + q[W] * by - q[W + 1] * bx);
+    const vn = vx * nx + vy * ny + vz * nz, inv = (o, x, y, z) => { const tx = y * nz - z * ny, ty = z * nx - x * nz, tz = x * ny - y * nx, ta = tx * o.s[A] + ty * o.s[A + 1] + tz * o.s[A + 2]; return o.im + ta * ta * o.iIa + Math.max(0, tx * tx + ty * ty + tz * tz - ta * ta) * o.iIt; }, mn = 1 / (inv(a, ax, ay, az) + inv(b, bx, by, bz));
+    const M = this.law(P.def, R.def), k = M.kel; let t = this.pairs[key]; if (!t) t = this.pairs[key] = blank(false); if (this.n - t.last > 2 || t.last < 0) t.dp = 0;
+    // plastic crushes at the contact: elastic up to the yield line, then the dent takes the rest
+    let Fe = k * (dep - (t.dp || 0)); const H = 1.3e5; if (Fe > 40 + H * (t.dp || 0)) { t.dp = Math.max(t.dp || 0, (k * dep - 40) / (k + H)); Fe = k * (dep - t.dp); }      // ABS flows at about 40 MPa, and the patch widens as it is pressed in: some 170 N for a 1 mm dent
+    let Fn = Math.max(0, Fe) - 2 * zE(0.6) * Math.sqrt(k * mn) * vn; if (Fn <= 0) { t.last = this.n; return; } Fn = Math.min(Fn, 1.25 * Math.max(0, Fe) + 40);
+    vx -= vn * nx; vy -= vn * ny; vz -= vn * nz; const vt = Math.sqrt(vx * vx + vy * vy + vz * vz) + 1e-9, mu = hot(Math.sqrt(P.def.mu * R.def.mu), vt) * this.muK, mt = 1 / (a.im + b.im + (ax * ax + ay * ay + az * az) * a.iIa + (bx * bx + by * by + bz * bz) * b.iIa), Ft = Math.min(mu * Fn, 0.3 * mt * vt / this.dt) / vt;
+    const fx = Fn * nx - Ft * vx, fy = Fn * ny - Ft * vy, fz = Fn * nz - Ft * vz;
+    for (const [o, S, g] of [[a, P, 1], [b, R, -1]]) { const w = this.push(o, px, py, pz, g * fx, g * fy, g * fz) * this.dt; o.loss[2] -= w; if (S.low) o.coreT += c[15]; else o.bladeT += c[15]; if (o.jt) jointPush(o, S.low ? 1 : 0, px, py, pz, g * fx, g * fy, g * fz); this.av[S === o ? o.owner : (S.low ? this.tops : 2 * this.tops) + 2 + o.owner] += Fn; }
+    ci[0] = ci[1] = 0; this.touch(key, a, b, px, py, pz, nx, ny, nz, Fn, Ft * vt * vt, vx, vy, vz, vn); this.pairs[key].part = [P.def.part || 'blade', R.def.part || 'blade']; this.hitF += Fn;
+  }
   pair(a, b) {
     if (a.piece != null && a.owner === b.owner && this.n - a.born < 4800) return;      // halves of one top start inside each other
     const s = a.s, q = b.s, dx = q[X] - s[X], dy = q[X + 1] - s[X + 1], dz = q[X + 2] - s[X + 2], rr = a.Rm + b.Rm;
@@ -461,7 +518,7 @@ export class Sim {
     this.probe(a, b, 1); this.probe(b, a, -1);            // normal points from b to a
     if (c[0] === 0) return; const fa = a.md, fb = b.md; if (fa) flexAt(a, ci[0], ga); if (fb) flexAt(b, ci[1], gb); const ja = a.jt, jb = b.jt;
     const iw = 1 / c[0], px = c[1] * iw, py = c[2] * iw, pz = c[3] * iw; let nl = Math.sqrt(c[4] * c[4] + c[5] * c[5] + c[6] * c[6]); if (nl < 1e-12) return;
-    const nx = c[4] / nl, ny = c[5] / nl, nz = c[6] / nl, dep0 = Math.min(c[7], 0.004); if (!this.entering(a.id * 16 + b.id, dep0)) return;
+    const nx = c[4] / nl, ny = c[5] / nl, nz = c[6] / nl, dep0 = Math.min(c[7], 0.004); if (!this.entering(a.id * 64 + b.id, dep0)) return;
     if (ja) { if (!fa) ga.fill(0); jointAt(a, px, py, pz, ga); } if (jb) { if (!fb) gb.fill(0); jointAt(b, px, py, pz, gb); }
     // the blades have bent, and shifted on their cores, out of each other's way a little
     const dep = Math.max(0, dep0 - (fa || ja ? ga[0] * nx + ga[1] * ny + ga[2] * nz : 0) + (fb || jb ? gb[0] * nx + gb[1] * ny + gb[2] * nz : 0));
@@ -474,7 +531,7 @@ export class Sim {
     // effective masses along the normal and the tangent, including rotation about each axis
     const an = ax * ny - ay * nx, bn = bx * ny - by * nx, at = ax * nx + ay * ny, bt = bx * nx + by * ny;
     const mn = 1 / (a.im + b.im + an * an * a.iIa + bn * bn * b.iIa + az * az * a.iIt + bz * bz * b.iIt), mt = 1 / (a.im + b.im + at * at * a.iIa + bt * bt * b.iIa);
-    const M = this.law(a.def, b.def), key = a.id * 16 + b.id; let t = this.pairs[key];
+    const M = this.law(a.def, b.def), key = a.id * 64 + b.id; let t = this.pairs[key];
     if (!t) t = this.pairs[key] = blank(true); if (this.n - t.last > 2 || t.last < 0) { t.dp = 0; t.F0 = 0; t.Wp = 0; }
     // F0: how hard this spot has been hit before (the softer metal decides)
     // hot metal is weaker: strength falls linearly to the melting point (Johnson-Cook, m = 1), using the last step's flash temperature
@@ -483,7 +540,7 @@ export class Sim {
     const sb = 1 - (1 - sf) * t.sk, h0 = sb * (M.soft === 1 ? a.hard[ci[0]] : M.soft === 2 ? b.hard[ci[1]] : Math.min(a.hard[ci[0]], b.hard[ci[1]])), kel = M.kel, kp = M.kp * sb;
     let Fe = kel * (dep - t.dp); const Fy = h0 + kp * t.dp;
     if (Fe > Fy) { const dp = Math.max(t.dp, (kel * dep - h0) / (kel + kp)); Fe = kel * (dep - dp); t.Wp += Fe * (dp - t.dp); t.dp = dp; }
-    if (Fe < 0) Fe = 0; let Fn = Fe - 2 * M.zm * Math.sqrt(kel * mn) * vn; if (Fn <= 0) { t.last = this.n; return; } if (Fn > 5000) Fn = 5000;
+    if (Fe < 0) Fe = 0; let Fn = Fe - 2 * (a.ring || b.ring ? Math.max(M.zm, 0.62) : M.zm) * Math.sqrt(kel * mn) * vn; if (Fn <= 0) { t.last = this.n; return; } if (Fn > 5000) Fn = 5000;
     if (M.soft !== 2) mark(t.va, t.la, ci[0], Fe / sb); if (M.soft !== 1) mark(t.vb, t.lb, ci[1], Fe / sb);      // in cold-metal terms, so heat deepens the dent
     vx -= vn * nx; vy -= vn * ny; vz -= vn * nz; const vt = Math.sqrt(vx * vx + vy * vy + vz * vz) + 1e-9;
     // a softened or melted film shears easily, so friction drops as the interface heats
@@ -498,14 +555,15 @@ export class Sim {
     const wa = this.push(a, px, py, pz, fx, fy, fz) * this.dt; a.bladeT += c[15];
     const wb = this.push(b, px, py, pz, -fx, -fy, -fz) * this.dt; b.bladeT += c[15];
     a.loss[2] -= wa; b.loss[2] -= wb; a.dealt -= wb; b.dealt -= wa;
-    this.touch(a.id * 16 + b.id, a, b, px, py, pz, nx, ny, nz, Fn, Ft * vt * vt, vx, vy, vz, vn); this.hitF += Fn; this.av[a.owner] += Fn; this.av[b.owner] += Fn;
+    this.touch(a.id * 64 + b.id, a, b, px, py, pz, nx, ny, nz, Fn, Ft * vt * vt, vx, vy, vz, vn); this.hitF += Fn; this.av[a.owner] += Fn; this.av[b.owner] += Fn;
   }
   // At the end of a touch, press the dents into the softer rim and remember how hard each spot was loaded.
   // Width follows from two rims of about 25 mm pressed together: half-width a = sqrt(2 R d), with R = 12.5 mm between them.
   emboss(b, F, list, kp, share) {
     const C = b.c, da = b.def.Rm * TAU / N; let m = 0, wm = 0;
+    const keep = 1 - ((b.def.mat && b.def.mat.heal) || 0);                          // memory metal takes back most of the dent as soon as the load is off
     for (const i of list) {
-      const dp = Math.max(0, F[i] - b.hard[i]) / kp, d = dp * share, w = Math.sqrt(2 * 0.0125 * dp) / da, W = Math.min(24, Math.ceil(w)); if (W > wm) wm = W; if (d > m) m = d;
+      const dp = Math.max(0, F[i] - b.hard[i]) / kp, d = dp * share * keep, w = Math.sqrt(2 * 0.0125 * dp) / da, W = Math.min(24, Math.ceil(w)); if (W > wm) wm = W; if (d > m) m = d;
       for (let q = -W - 2; q <= W + 2; q++) { const j = (i + q + 2 * N) % N, u = q / (w + 1e-9), v = d * (1 - u * u); if (v > dn[j]) dn[j] = v; if (F[i] > hd[j]) hd[j] = F[i]; }
     }
     for (const i of list) { F[i] = 0; for (let q = -wm - 2; q <= wm + 2; q++) { const j = (i + q + 2 * N) % N; if (hd[j] > b.hard[j]) b.hard[j] = hd[j]; hd[j] = 0; if (dn[j]) { C.R[j] = Math.max(b.def.c.R[j] - 0.0025, C.R[j] - dn[j]); b.dent += dn[j] / N; dn[j] = 0; } } }
@@ -523,20 +581,26 @@ export class Sim {
   // stiffness, with a threshold of 2.5 (E/205) below which nothing grows, and once K passes the toughness the lobe breaks off.
   fatigue(b, t, where) {
     const d = b.def, m = d.base; if (!b.cr || !d.ringM || b.piece != null && !b.cr) return; const n = d.lobes, sp = d.spec ? d.spec.spin : 1; let u = where; if (sp < 0) u = 1 - u; const k = Math.floor((u - Math.floor(u)) * n) % n, a = b.cr[k]; if (a < 0) return;
-    const w = d.wNotch, sig = 6 * 0.24 * t.peak * d.Rm / (d.thick * w * w) * 1e-6, K = 1.12 * sig * Math.sqrt(Math.PI * a) / p15(Math.max(0.08, 1 - a / w)); const x = K * 205 / m.E; b.cr[k] = a + Math.min(0.2 * w, 6.9e-12 * Math.max(0, x * x * x - 15.6)); b.Kmax = Math.max(b.Kmax || 0, K / m.Kc);
-    if (K < m.Kc) { if (b.cr[k] > 5e-4 && a <= 5e-4) this.events.push({ type: 'crack', t: this.t, a: b.id, p: t.p, ia: where, L: b.cr[k] }); return; }
-    if (d.met.brittle) { this.shatter(b, t, where); return; }
+    const w = d.wNotch, sig = 6 * 0.24 * t.peak * d.Rm / (d.thick * w * w) * 1e-6, K = 1.12 * sig * Math.sqrt(Math.PI * a) / p15(Math.max(0.08, 1 - a / w)); const x = K * 205 / m.E; b.cr[k] = a + Math.min(0.2 * w, 6.9e-12 * Math.max(0, x * x * x - 15.6)); const Kc = m.Kc * dm.ip(1 - (b.lme || 0), 3) + 0.4 * (b.lme || 0); b.Kmax = Math.max(b.Kmax || 0, K / Kc);
+    if (K < Kc) { if (b.cr[k] > 5e-4 && a <= 5e-4) this.events.push({ type: 'crack', t: this.t, a: b.id, p: t.p, ia: where, L: b.cr[k] }); return; }
+    if (d.met.brittle || b.lme > 0.5) { this.shatter(b, t, where); return; }
     // the lobe goes, root to tip
     b.cr[k] = -1; const C = b.c, rb = d.rin + w * 0.45, i0 = Math.round(k / n * N), i1 = Math.round((k + 1) / n * N); let ms = 0, gx = 0, gy = 0; const den = d.met.rho * (d.spec?.blade?.fill ?? 0.78) * d.thick, da = TAU / N;
     for (let i = i0; i < i1; i++) { const j = sp > 0 ? i % N : (2 * N - i) % N, e = Math.min(1, Math.min(i - i0, i1 - i) / 9), tgt = C.R[j] + (Math.min(C.R[j], rb * (1 + 0.03 * dm.sin(i * 1.7))) - C.R[j]) * e, q = 0.5 * (C.R[j] * C.R[j] - tgt * tgt) * da * den, rr = (C.R[j] + tgt) / 2; ms += q; gx += q * rr * C.cs[j]; gy += q * rr * C.si[j]; C.R[j] = tgt; b.hard[j] = 0; }
     for (let i = i0 - 2; i < i1 + 2; i++) slope(C, (sp > 0 ? i + N : 2 * N - i) % N); if (ms <= 0) return; const r = Math.sqrt(gx * gx + gy * gy) / ms, th = dm.atan2(gy, gx); this.lose(b, ms, r, th); b.snaps++; b.dent += 1e-4; b.Rm = Math.max(...C.R) + 1e-5;
     this.events.push({ type: 'snap', t: this.t, a: b.id, p: t.p, v: t.v, n: t.nrm, m: ms, h: 0.004, ia: where });
   }
+  // Liquid-metal embrittlement: gallium smeared on by a hit soaks into aluminium's grain boundaries and it loses its toughness.
+  // Real parts take minutes to hours. Here a few dozen hits do it, so you can watch it happen.
+  attack(b, o, t) {
+    if (!b.def.ringM || !o.def.ringM || o.def.mat !== o.def.met || o.def.mat.Tm !== 303 || b.def.mat !== b.def.met || !b.def.met.al || t.peak < 60) return; const was = b.lme || 0; b.lme = Math.min(0.97, was + 0.035 + 0.05 * Math.min(1, t.peak / 500));
+    if (was < 0.4 && b.lme >= 0.4) this.events.push({ type: 'eaten', t: this.t, a: b.id, p: t.p });
+  }
   chip(b, t, where) {
     const m = b.def.mat, h = Math.max(t.h, 5e-4), rp = dm.ip(m.Kc / m.sy, 2) / (2 * Math.PI); if (!(t.h > 0) || m !== b.def.met || m.Kc > 15 || rp > h || t.peak < 9.3e6 * m.Kc * h * Math.sqrt(h)) return;
     const C = b.c, i0 = Math.round(where * N), da = b.def.Rm * TAU / N, w = Math.min(30, 2.5 * h / da), th = b.def.zhi - b.def.zlo, dep = 0.7 * h * Math.min(1, 3 * h / th), W = Math.ceil(w), ms = 2 * h * h * h * m.rho;
     for (let q = -W; q <= W; q++) { const j = (i0 + q + 2 * N) % N, k = Math.max(0, 1 - q * q / (w * w)) * dep; C.R[j] = Math.max(b.def.c.R[j] - 0.003, C.R[j] - k); b.hard[j] = 0; b.dent += k / N; } for (let q = -W - 1; q <= W + 1; q++) slope(C, (i0 + q + 2 * N) % N);
-    if (m.brittle && b.cr) for (let k = 0; k < b.cr.length; k++) if (k === Math.floor((b.def.spec.spin < 0 ? 1 - where : where) * b.cr.length) % b.cr.length && b.cr[k] >= 0) b.cr[k] = Math.max(b.cr[k], 0.35 * h);      // the root of a chip is a ready-made crack
+    if (m.brittle && b.cr) for (let k = 0; k < b.cr.length; k++) if (k === Math.floor((b.def.spec.spin < 0 ? 1 - where : where) * b.cr.length) % b.cr.length && b.cr[k] >= 0) b.cr[k] = Math.max(b.cr[k], (m.dice ? 0.12 : 0.35) * h);      // the root of a chip is a ready-made crack
     b.chipM += ms; b.chips++; this.lose(b, ms, C.R[(i0 + N) % N], where * TAU); this.events.push({ type: 'chip', t: this.t, a: b.id, p: t.p, v: t.v, n: t.nrm, m: ms, h, ia: where });
   }
   touch(key, a, b, px, py, pz, nx, ny, nz, Fn, pow, vx, vy, vz, vn) {
@@ -549,23 +613,24 @@ export class Sim {
     for (const k in this.pairs) {
       const t = this.pairs[k]; if (!t.on || (this.n - t.last < 3 && this.n - t.n0 < 72)) continue;
       t.on = false; let dent = 0; if (t.la && this.n - t.last >= 3) { const A = this.bodies[t.a], B = this.bodies[t.b], M = this.law(A.def, B.def); t.da = this.emboss(A, t.va, t.la, M.kp, M.soft ? 1 : 0.5); t.db = this.emboss(B, t.vb, t.lb, M.kp, M.soft ? 1 : 0.5); dent = Math.max(t.da, t.db); t.w = Math.sqrt(t.peak / (Math.PI * M.pc)) * 1e3; if (t.p) {
-          this.chip(A, t, t.pa); this.chip(B, t, t.pb); this.fatigue(A, t, t.pa); this.fatigue(B, t, t.pb);
+          this.chip(A, t, t.pa); this.chip(B, t, t.pb); this.attack(A, B, t); this.attack(B, A, t); this.fatigue(A, t, t.pa); this.fatigue(B, t, t.pb);
           for (const q of [A, B]) if (q.def.ringM) q.warm += (t.E + t.Wp) / 2 / (q.def.ringM * q.def.met.cp);
           // adhesive transfer (Archard, k = 1e-3): the softer metal smears onto the harder one
           const so = A.def.mat.sy <= B.def.mat.sy ? A : B, mu = Math.sqrt(A.def.mu * B.def.mu); t.tr = so.def.ringM ? 1e-3 * t.E / mu / (3e6 * so.def.mat.sy) * so.def.mat.rho : 0; so.trM += t.tr; t.trA = so === A ? 1 : 0;
         } }
-      if (t.peak < 4) continue;
+      if (t.peak < 4) continue; if (this.n - t.last >= 3) { const x = this.bodies[t.a], y = t.b >= 0 ? this.bodies[t.b] : null; if (x.ring && x.active) this.snapPiece(x, t); if (y && y.ring && y.active) this.snapPiece(y, t); }
       const a = this.bodies[t.a], b = t.b >= 0 ? this.bodies[t.b] : null;
+      if (b && t.peak > 500 && !t.part && this.flK > 0) for (const q of [a, b]) if (q.mf) for (let i = 0; i < 4; i++) q.mf[i] = Math.max(-1.5e-4 * (i > 1 ? 80 : 1), Math.min(1.5e-4 * (i > 1 ? 80 : 1), q.mf[i] + (this.rand() - 0.5) * (i > 1 ? 4e-4 : 6e-6) * (t.peak / 500 - 0.6)));      // hard knocks leave the plastic seat a touch more crooked
       if (b && t.peak > 40) { a.hits++; b.hits++; if (t.peak > a.peakHit) a.peakHit = t.peak; if (t.peak > b.peakHit) b.peakHit = t.peak; }
-      const sl = q => -q.spin * q.def.Rm * t.d * 1e3; this.events.push({ type: b ? 'hit' : 'wall', t: this.t, a: t.a, b: t.b, J: t.J, peak: t.peak, E: t.E, p: t.p, n: t.nrm, v: t.v, ms: t.d * 1e3, wave: t.wave, dent: dent * 1e6, ...(b ? { da: (t.da || 0) * 1e6, db: (t.db || 0) * 1e6, w: t.w || 0.05, za: t.za * 1e3, zb: t.zb * 1e3, sa: sl(a), sb: sl(b), xa: t.xa * t.d * 1e3, xb: t.xb * t.d * 1e3 } : null), tr: (t.tr || 0) * 1e6, trA: t.trA, T: 293 + (t.Tpk || 0), Wp: t.Wp || 0, ia: t.pa, ib: t.pb, metal: b ? !(a.def.rubber || b.def.rubber) : false });
+      const sl = q => -q.spin * q.def.Rm * t.d * 1e3; this.events.push({ type: b ? 'hit' : 'wall', t: this.t, a: t.a, b: t.b, J: t.J, peak: t.peak, E: t.E, p: t.p, n: t.nrm, v: t.v, ms: t.d * 1e3, wave: t.wave, part: t.part, dent: dent * 1e6, ...(b ? { da: (t.da || 0) * 1e6, db: (t.db || 0) * 1e6, w: t.w || 0.05, za: t.za * 1e3, zb: t.zb * 1e3, sa: sl(a), sb: sl(b), xa: t.xa * t.d * 1e3, xb: t.xb * t.d * 1e3 } : null), tr: (t.tr || 0) * 1e6, trA: t.trA, T: 293 + (t.Tpk || 0), Wp: t.Wp || 0, ia: t.pa, ib: t.pb, metal: b && !t.part ? !(a.def.rubber || b.def.rubber) : false });
     }
   }
   // One 1/24000 s tick. While two blades are within reach of each other the tick is cut into six (144 kHz):
   // same-spin rims close at almost 50 m/s, and a tooth must not travel further than its own edge radius per step.
   step() {
     const B = this.bodies; let near = false;
-    for (let i = 0; i < B.length && !near; i++) if (B[i].active) for (let j = i + 1; j < B.length; j++) if (B[j].active) {
-      const s = B[i].s, q = B[j].s, dx = q[X] - s[X], dy = q[X + 1] - s[X + 1], r = B[i].Rm + B[j].Rm + 0.0002; if (dx * dx + dy * dy < r * r) { near = true; break; }
+    for (let i = 0; i < B.length && !near; i++) if (B[i].active) for (let j = i + 1; j < B.length; j++) if (B[j].active && !(B[i].asleep || B[j].asleep)) {
+      const s = B[i].s, q = B[j].s, dx = q[X] - s[X], dy = q[X + 1] - s[X + 1], r = B[i].Rm + B[j].Rm + 0.0002; if (dx * dx + dy * dy < r * r) { if ((B[i].ring || B[j].ring) && (s[V] - q[V]) * (s[V] - q[V]) + (s[V + 1] - q[V + 1]) * (s[V + 1] - q[V + 1]) + (s[V + 2] - q[V + 2]) * (s[V + 2] - q[V + 2]) < 0.6 && Math.abs(B[i].spin) + Math.abs(B[j].spin) < 60) continue; near = true; break; }
     }
     if (!near) near = this.nearWall();
     this.hitF = 0; this.wallF = 0; this.av.fill(0); const m = (near ? 6 : 1) * this.fid; this.dt = DT / m;
@@ -586,8 +651,8 @@ export class Sim {
   sub() {
     const B = this.bodies, dt = this.dt; 
     for (let i = 0; i < B.length; i++) {
-      const b = B[i]; if (!b.active) continue; const s = b.s;
-      s[F] = 0; s[F + 1] = 0; s[F + 2] = -b.def.m * this.g; s[T] = 0; s[T + 1] = 0; s[T + 2] = 0; b.bladeT = 0;
+      const b = B[i]; if (!b.active || b.asleep) continue; const s = b.s;
+      s[F] = 0; s[F + 1] = 0; s[F + 2] = -b.def.m * this.g; s[T] = 0; s[T + 1] = 0; s[T + 2] = 0; b.bladeT = 0; b.coreT = 0;
       this.floorContact(b); this.walls(b);
     }
     // Wind. A spinning blade drags air round with it; a neighbour sits in that swirl, is pushed sideways and has its near side slowed or helped.
@@ -606,23 +671,27 @@ export class Sim {
       const ax = (fx + tx) / M, ay = (fy + ty) / M; u[2] += ax * dt; u[3] += ay * dt; u[0] += u[2] * dt; u[1] += u[3] * dt;
       for (const b of B) if (b.active && b.s[X + 2] > -0.012) { b.s[F] -= b.def.m * ax; b.s[F + 1] -= b.def.m * ay; }
     }
-    for (let i = 0; i < B.length; i++) if (B[i].active) for (let j = i + 1; j < B.length; j++) if (B[j].active) this.pair(B[i], B[j]);
+    for (let i = 0; i < this.tops; i++) for (let j = i + 1; j < this.tops; j++) if (B[i].active && B[j].active && ((B[i].def.met.Br || 0) + (B[j].def.met.Br || 0) > 0)) this.magnets(B[i], B[j]);
+    for (let i = 0; i < B.length; i++) if (B[i].active) for (let j = i + 1; j < B.length; j++) if (B[j].active) { if ((B[i].asleep || B[j].asleep) && !this.rouse(B[i], B[j])) continue; this.pair(B[i], B[j]); const s = B[i].s, q = B[j].s, dx = q[X] - s[X], dy = q[X + 1] - s[X + 1], dz = q[X + 2] - s[X + 2], l = B[i].Rm + B[j].Rm; if (dx * dx + dy * dy + dz * dz < l * l) this.parts(B[i], B[j]); }
     for (let i = 0; i < B.length; i++) {
-      const b = B[i]; if (!b.active) continue; const s = b.s, d = b.def, im = b.im * dt;
+      const b = B[i]; if (!b.active || b.asleep) continue; const s = b.s, d = b.def, im = b.im * dt;
       if (b.md && b.md.on) flexStep(b.md, dt); if (b.jt) { jointStep(b, dt); if (i < this.tops) { this.av[this.tops + 2 + i] += b.jt.A; this.av[this.tops * 2 + 2 + i] += b.jt.B; } b.jt.A = b.jt.B = 0; }
       // air: rotating disc, laminar skin friction plus form drag from the lobes
       const sp = b.spin, as = Math.abs(sp), R = d.Rm;
       if (as > 1) { const Re = as * R * R / AIR_NU, sq = Math.sqrt(Re), G = d.G || 0.5,
         // open air above (von Karman), a rotor-stator gap below (Daily and Nece regimes I and II)
         Cm = (1.935 / sq + Math.max(Math.PI / (G * Re), 1.85 * dm.pow(G, 0.1) / sq) + d.dragK) * this.airK, tq = -0.5 * this.rho * sp * as * R * R * R * R * R * Cm; s[T] += tq * s[A]; s[T + 1] += tq * s[A + 1]; s[T + 2] += tq * s[A + 2]; b.loss[1] -= tq * sp * dt; }
+      // a tumbling shard is a small flat plate: about 1.1 dynamic heads on, averaged over its tumbling, half its face
+      if (b.ring) { const A2 = d.m / (d.zhi - d.zlo) / (d.mat ? d.mat.rho : 2500) * 0.3 * this.rho * Math.sqrt(s[V] * s[V] + s[V + 1] * s[V + 1] + s[V + 2] * s[V + 2]); s[F] -= A2 * s[V]; s[F + 1] -= A2 * s[V + 1]; s[F + 2] -= A2 * s[V + 2]; }
       s[F] -= s[V] * 2e-4 * this.rho; s[F + 1] -= s[V + 1] * 2e-4 * this.rho; s[F + 2] -= s[V + 2] * 2e-4 * this.rho;
       // lock between blade and core: the core wants to keep turning when the blade is stopped
       if (this.burstsOn && b.id < this.tops && b.alive) {
-        const tr = -(sp > 0 ? 1 : -1) * b.bladeT * d.Il * b.iIa, hold = d.lock * this.lockK * (1 - 0.3 * b.lockPhi);
+        const tr = (sp > 0 ? 1 : -1) * (b.coreT * (1 - d.Il * b.iIa) - b.bladeT * d.Il * b.iIa), hold = d.lock * this.lockK * (1 - 0.3 * b.lockPhi);
         // The lock is a ratchet with three clicks. Each click is a ramp: the holding torque climbs to its peak, then the tooth drops into the next notch.
         // Short of the peak it springs back, giving up some of the energy to friction, so only a hard enough twist counts.
-        // The core hangs on the blade through a sprung joint with a little play, so a hit makes it rattle at about 1.2 kHz; only torque that gets through can work the lock loose
-        const pl = PLAY * Math.max(0.3, this.model.play * b.fit), K = d.Il * 5.6e7, x = b.tw - b.slip; let e = x > pl ? x - pl : x < -pl ? x + pl : 0, Tq = e ? K * e + d.Il * 1500 * b.tww : 0; const u = b.slip / CLICK, T0 = d.lock * this.lockK, up = T0 * (0.45 + 0.55 * u), dn = 0.35 * T0 * u;
+        // The core hangs on the blade through a sprung joint with a little play, so a hit makes it rattle at about 1.2 kHz; only torque that gets through can work the lock loose.
+        // Twisted the other way it wedges against a solid stop, which gives little back
+        const pl = PLAY * Math.max(0.3, this.model.play * b.fit), K = d.Il * 5.6e7, x = b.tw - b.slip; let e = x > pl ? x - pl : x < -pl ? x + pl : 0, Tq = e ? K * e + d.Il * (e < 0 ? 5200 : 1500) * b.tww : 0; const u = b.slip / CLICK, T0 = d.lock * this.lockK, up = T0 * (0.45 + 0.55 * u), dn = 0.35 * T0 * u;
         if (Tq > up) { b.slip += (Tq - up) / (K + 0.55 * T0 / CLICK); Tq = up; if (b.slip >= CLICK) { b.tw -= CLICK; b.slip = 0; b.clicks++; b.lockPhi = b.clicks / 3; this.events.push({ type: 'click', t: this.t, a: b.id, n: b.clicks }); this.av[b.owner] += 260; if (b.clicks >= 3) { this.burst(b); continue; } } }
         else if (b.slip > 0 && Tq < dn) { b.slip = Math.max(0, b.slip - (dn - Tq) / K); if (Tq > 0 || b.slip > 0) Tq = Math.max(Tq, 0); }
         b.tww += (tr - Tq) / d.Il * dt; b.tw += b.tww * dt; if (e) { const q = this.model.play > 0 ? this.tops + 2 + b.owner : b.owner; this.av[q] += Math.min(120, Math.abs(Tq) * 118); }
@@ -641,15 +710,41 @@ export class Sim {
       frame(s); omega(b); b.spin = (s[L] * s[A] + s[L + 1] * s[A + 1] + s[L + 2] * s[A + 2]) * b.iIa;
     }
   }
-  // A brittle blade has nothing to stop a crack, so it goes to pieces at once. Each piece leaves at the speed that part of the rim was moving.
-  // The pieces are drawn, not simulated as bodies; the core drops free and carries on.
+  // A brittle blade has nothing to stop a crack, so it goes to pieces at once. The first crack runs from where it was struck; the others branch off at uneven
+  // spacing, more of them in a material that stores more energy than its cracks can use. Every piece leaves at the speed that part of the ring was moving,
+  // plus a small shove from the energy let go, and is then a body like any other: it hits walls, floor and tops, and can break again.
   shatter(b, t, where) {
-    const s = b.s, w = [s[W], s[W + 1], s[W + 2]]; b.broke = true; this.events.push({ type: 'shatter', t: this.t, a: b.id, p: [s[X], s[X + 1], s[X + 2]], v: [s[V], s[V + 1], s[V + 2]], w, ax: [s[A], s[A + 1], s[A + 2]], at: t.p, ia: where }); this.burst(b, 'Shattered');
+    const s = b.s, d = b.def, sp = d.spec.spin, w = [s[W], s[W + 1], s[W + 2]], n = Math.max(2, (d.met.pcs || 4) + (t.peak > 900 ? 1 : 0) + (this.rand() < 0.4 ? 1 : 0)), a0 = where * TAU; b.broke = true;
+    const cut = [0]; for (let i = 0; i < n - 1; i++) cut.push(cut[i] + 0.45 + this.rand()); const all = cut[n - 1] + 0.45 + this.rand(), C = cut.map(v => a0 + v / all * TAU);
+    this.events.push({ type: 'shatter', t: this.t, a: b.id, p: [s[X], s[X + 1], s[X + 2]], v: [s[V], s[V + 1], s[V + 2]], w, ax: [s[A], s[A + 1], s[A + 2]], e1: [s[E1], s[E1 + 1], s[E1 + 2]], at: t.p, ia: where, cuts: C.map(v => v / TAU), peak: t.peak, lme: b.lme || 0 });
+    this.burst(b, 'Shattered'); const R = b.c.R; for (let i = 0; i < n; i++) this.piece(b, d, R, C[i], i < n - 1 ? C[i + 1] : a0 + TAU, b.id);
+  }
+  // pieces that have come to rest are left out of the sums until something moving comes near
+  rouse(a, b) {
+    if (a.asleep && b.asleep) return false; const m = a.asleep ? b : a, q = a.asleep ? a : b, s = m.s, o = q.s, dx = s[X] - o[X], dy = s[X + 1] - o[X + 1], r = m.Rm + q.Rm + 0.0004; if (dx * dx + dy * dy > r * r || Math.abs(s[X + 2] - o[X + 2]) > r || s[V] * s[V] + s[V + 1] * s[V + 1] + s[V + 2] * s[V + 2] < 0.0016 && Math.abs(m.spin) < 4) return false; q.asleep = false; q.dozy = 0; return true;
+  }
+  piece(b, d, R, a0, a1, owner) {
+    if (this.bodies.length > 24) return null; const f = fragment(d, R, a0, a1, this.rand), s = b.s, grow = Math.max(1, 6e-4 / f.m); if (grow > 1) { f.m *= grow; f.Ia *= grow; f.It *= grow; f.dI *= grow; }      // crumbs under 0.6 g are given 0.6 g: lighter ones can't be stepped stably
+    const I0 = Math.max(1.5e-8, f.m * 1.1e-5); f.Ia = Math.max(f.Ia, I0); if (f.It < I0 * 1.3) f.It = I0 * 1.3; f.dI = Math.min(f.dI, f.It - I0);      // and slivers get at least a pea's resistance to turning
+    const p = makeBody(f, this.bodies.length), o = p.s; f.uid = p.def.uid = ++UID; p.owner = owner; p.alive = false; p.piece = 2 + this.bodies.length; p.born = this.n; p.ring = { d, R }; p.R0 = f.c.R; p.warm = 0;
+    // where this piece sits in the ring (b may itself be a piece, already turned by nothing: pieces keep the ring's own axes)
+    const gx = f.at[0] - (b.ring ? b.def.at[0] : d.cx), gy = f.at[1] - (b.ring ? b.def.at[1] : d.cy), h = f.zc - b.def.zc, rx = s[E1] * gx + s[E2] * gy + s[A] * h, ry = s[E1 + 1] * gx + s[E2 + 1] * gy + s[A + 1] * h, rz = s[E1 + 2] * gx + s[E2 + 2] * gy + s[A + 2] * h, l = Math.sqrt(rx * rx + ry * ry + rz * rz) + 1e-9, k = 0.4 + 0.9 * this.rand();
+    for (let i = Q; i < W + 3; i++) o[i] = s[i]; o[X] = s[X] + rx; o[X + 1] = s[X + 1] + ry; o[X + 2] = s[X + 2] + rz + 0.0002;
+    o[V] = s[V] + s[W + 1] * rz - s[W + 2] * ry + rx / l * k; o[V + 1] = s[V + 1] + s[W + 2] * rx - s[W] * rz + ry / l * k; o[V + 2] = s[V + 2] + s[W] * ry - s[W + 1] * rx + (this.rand() - 0.3) * 0.8;
+    const wx = s[W] + (this.rand() - 0.5) * 90, wy = s[W + 1] + (this.rand() - 0.5) * 90, wz = s[W + 2] + (this.rand() - 0.5) * 60, wa = wx * o[A] + wy * o[A + 1] + wz * o[A + 2]; for (let i = 0; i < 3; i++) o[L + i] = f.It * [wx, wy, wz][i] + (f.Ia - f.It) * wa * o[A + i];
+    omega(p); p.spin = wa; this.bodies.push(p); return p;
+  }
+  // a piece that lands hard enough snaps again across its middle
+  snapPiece(b, t) {
+    const d = b.def, m = d.mat, w = d.a1 - d.a0, L = d.Rm * 2, I = Math.max(0.003, L * 0.35), sig = 1.5 * t.peak * L / (d.thick * I * I) * 1e-6 / 4; if (w < 0.55 || this.bodies.length > 22 || sig < (m.ft || 1e9) * (0.8 + 0.5 * this.rand())) return;
+    const q = b.ring, mid = d.a0 + w * (0.38 + 0.24 * this.rand()); b.active = false; const x = this.piece(b, q.d, q.R, d.a0, mid, b.owner), y = this.piece(b, q.d, q.R, mid, d.a1, b.owner); if (!x || !y) { b.active = !x && !y; }
+    for (const p of [x, y]) if (p) p.pieceOf = b.id; this.events.push({ type: 'crackle', t: this.t, a: b.owner, p: t.p, v: [b.s[V], b.s[V + 1], b.s[V + 2]], peak: t.peak });
   }
   burst(b, how = 'Burst') {
     const s = b.s, d = b.def; b.active = false; this.kill(b, how);
     d.pieces.forEach((pd, k) => {
-      const p = makeBody(pd, this.bodies.length), o = p.s; p.owner = b.id; p.alive = false; if (!k) { p.cr = b.cr; p.warm = b.warm; } p.R0 = b.R0; p.piece = k; p.born = this.n; if (!k) { p.c = b.c; p.hard = b.hard; p.Rm = b.Rm; }
+      const hub = !k && b.broke; if (hub) pd = d.hub;                  // blade gone: the plastic it was moulded round is left
+      const p = makeBody(pd, this.bodies.length), o = p.s; p.owner = b.id; p.alive = false; if (!k && !hub) { p.cr = b.cr; p.warm = b.warm; } p.R0 = hub ? p.c.R : b.R0; p.piece = k; p.hub = hub; p.born = this.n; if (!k && !hub) { p.c = b.c; p.hard = b.hard; p.Rm = b.Rm; }
       for (let i = Q; i < W + 3; i++) o[i] = s[i];
       const h = pd.zc - d.zc, gx = pd.cx - d.cx, gy = pd.cy - d.cy, rx = s[A] * h + s[E1] * gx + s[E2] * gy, ry = s[A + 1] * h + s[E1 + 1] * gx + s[E2 + 1] * gy, rz = s[A + 2] * h + s[E1 + 2] * gx + s[E2 + 2] * gy;
       const kick = k ? -0.22 : 0.22 * d.pieces[1].m / d.pieces[0].m, side = this.rand() * TAU, sv = k ? 0.5 : 0.5 * d.pieces[1].m / d.pieces[0].m;   // equal and opposite: the spring energy of the lock
@@ -657,12 +752,13 @@ export class Sim {
       o[V] = s[V] + s[W + 1] * rz - s[W + 2] * ry + s[A] * kick + dm.cos(side) * sv; o[V + 1] = s[V + 1] + s[W + 2] * rx - s[W] * rz + s[A + 1] * kick + dm.sin(side) * sv; o[V + 2] = s[V + 2] + s[A + 2] * kick + 0.28;
       const wx = s[W] + (this.rand() - 0.5) * 30, wy = s[W + 1] + (this.rand() - 0.5) * 30, wz = s[W + 2], wa = wx * o[A] + wy * o[A + 1] + wz * o[A + 2];
       for (let i = 0; i < 3; i++) o[L + i] = pd.It * [wx, wy, wz][i] + (pd.Ia - pd.It) * wa * o[A + i];
-      omega(p); p.spin = wa; if (!k && b.broke) p.active = false; this.bodies.push(p);
+      omega(p); p.spin = wa; this.bodies.push(p);
     });
     this.events.push({ type: 'burst', t: this.t, a: b.id, p: [s[X], s[X + 1], s[X + 2]] });
   }
   kill(b, how) { if (!b.alive) return; b.alive = false; b.fin = how; b.finT = this.t; this.events.push({ type: 'out', how, t: this.t, a: b.id, p: [b.s[X], b.s[X + 1], b.s[X + 2]] }); }
   referee(dt) {
+    for (const b of this.bodies) if (b.ring && b.active && !b.asleep) { const s = b.s, still = s[V] * s[V] + s[V + 1] * s[V + 1] + s[V + 2] * s[V + 2] < 0.0009 && s[W] * s[W] + s[W + 1] * s[W + 1] + s[W + 2] * s[W + 2] < 6; b.dozy = still ? (b.dozy || 0) + 1 : 0; if (b.dozy > 14 || this.t - b.born / RATE > 9) { b.asleep = true; for (let i = V; i < V + 3; i++) s[i] = 0; for (let i = L; i < L + 3; i++) s[i] = 0; for (let i = W; i < W + 3; i++) s[i] = 0; b.spin = 0; } }
     let alive = 0, last = null;
     for (let i = 0; i < this.tops; i++) {
       const b = this.bodies[i], s = b.s; b.tilt = dm.acos(Math.max(-1, Math.min(1, s[A + 2])));
@@ -713,7 +809,7 @@ function outline(id) {
 }
 // Floor profiles are piecewise-linear slopes [mm, slope], integrated exactly.
 export const FLOORS = {
-  bowl:  { name: 'Bowl', note: 'Slopes down to the middle from everywhere, so nobody sits out the fight.', R: 150, k: [[0, 0], [11, .12], [31, .20], [71, .24], [106, .27], [132, .30], [150, .34], [400, .34]] },
+  bowl:  { name: 'Bowl', note: 'Slopes down to the middle from everywhere, so nobody sits out the fight.', R: 134, k: [[0, 0], [10, .095], [29, .18], [63, .24], [94, .285], [134, .325], [400, .325]] },
   ridge: { name: 'Ridged dish', note: 'Shallow middle, banked ridge, flat shelf outside it.', R: 176, k: [[0, 0], [60, .05], [100, .12], [134, .44], [148, .06], [180, .05], [400, .05]] },
   dish:  { name: 'Smooth dish', note: 'One continuous curve up to the wall.', R: 165, k: [[0, 0], [60, .07], [120, .20], [165, .42], [400, .42]] },
   crater:{ name: 'Crater', note: 'A central dome pushes everyone into one trench.', R: 165, k: [[0, 0], [45, -.17], [85, 0], [120, .20], [165, .55], [400, .55]] },
@@ -754,7 +850,7 @@ export function makeArena(cfg) {
   };
   const polar = (a, r) => { rho(dm.cos(a), dm.sin(a), t); return r / t[0]; };       // distance from centre to the outline rho = r along angle a
   const posts = []; if (gap) for (const g of gap) for (let k = 0; k < 2; k++) { const a = g[0] + k * g[1] + (k ? 1 : -1) * 0.004 / R, q = polar(a, R + 0.004); posts.push([dm.cos(a) * q, dm.sin(a) * q]); }
-  const railR = { bowl: 0.110, ridge: 0.121, dish: 0.122, crater: 0.118, flat: 0.112 }[cfg.floor];
+  const railR = { bowl: 0.098, ridge: 0.121, dish: 0.122, crater: 0.118, flat: 0.112 }[cfg.floor];
   // A clear dome resting on the wall, with a round launch opening. Height above the wall: H (1 - (rho / R)^2).
   const lid = !open && cfg.lid ? { clip: cfg.clip ?? 25, H: (cfg.dome ?? 34) * 1e-3, ro: Math.min(R * 0.9, (cfg.hole ?? 170) * 5e-4), zt: hR + cfg.wall * 1e-3 } : null; if (lid) lid.z = r => lid.zt + lid.H * (1 - r * r / (R * R)), lid.zo = lid.z(lid.ro);
   const rail = cfg.rail ? { R: railR, h: 0.005, gap: gap ? [[(-90 - (15 + 19 * (cfg.mouth ?? 1))) * deg, (30 + 38 * (cfg.mouth ?? 1)) * deg]] : null, guides: [] } : null;

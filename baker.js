@@ -2,7 +2,7 @@
 import * as dm from './dmath.js';
 import { build, launcherRpm } from './parts.js';
 import { Sim, makeArena, openers, rng, RATE } from './physics.js';
-export const HD = 6, BF = 19, SF = 10;                              // floats per body per frame; per top per stats row (50 Hz)
+export const HD = 6, BF = 19, Z4 = [0, 0, 0, 0], SF = 10;                              // floats per body per frame; per top per stats row (50 Hz)
 const pack = f => { const v = Math.sqrt(Math.min(1, Math.abs(f) / 5000)) * 32767; return (f < 0 ? -v : v) | 0; };
 export class Baker {
   constructor(cfg) {
@@ -26,7 +26,7 @@ export class Baker {
       if (s.t >= this.limit) { this.done = true; this.why = 'cap'; }
     }
     this.rec(F, nb); n++;
-    const c = { t0: T0, t1: s.t, nb, n, F: new Float32Array(F), S: new Float32Array(St), A: this.sound(A, na), na, ev: s.events.splice(0), done: this.done, end: this.why, over: s.over, meta: s.bodies.slice(0, nb).map(b => ({ owner: b.owner, piece: b.piece ?? null })) };
+    const c = { t0: T0, t1: s.t, nb, n, F: new Float32Array(F), S: new Float32Array(St), A: this.sound(A, na), na, ev: s.events.splice(0), done: this.done, end: this.why, over: s.over, meta: s.bodies.slice(0, nb).map(b => ({ owner: b.owner, piece: b.piece ?? null, ...(b.hub ? { hub: 1 } : null), ...(b.ring ? { frag: { pts: b.def.pts, zlo: b.def.zlo, zhi: b.def.zhi, zc: b.def.zc, cx: 0, cy: 0, Rm: b.def.Rm } } : null) })) };
     // blade outlines as they get battered, twice a second at most
     if (s.t - this.wt > 0.4 || c.done) { this.wt = s.t; c.W = []; for (let i = 0; i < s.tops; i++) { const b = s.bodies[i]; if (b.dent - this.wear[i] > 3e-8) { this.wear[i] = b.dent; c.W.push({ i, t: T0 ? s.t : 0, R: Float32Array.from(b.c.R), mean: b.dent, max: b.dentMax, burr: b.burr, chips: b.chips, chipM: b.chipM, warm: b.warm, snaps: b.snaps, cr: b.cr ? Math.max(...b.cr) : 0, off: Math.hypot(b.def.cx, b.def.cy), tr: b.trM, tip: b.tipV }); } } }
     if (c.done) c.state = s.bodies.slice(0, s.tops).map(b => s.wornState(b)); if (c.done && !s.over) c.over = { winner: -1, how: 'Time', t: s.t }; return c;
@@ -36,5 +36,5 @@ export class Baker {
   rest() {                                                  // relative to the floor under it: slower than 2 mm/s and 1 rpm
     const w = this.sim.spinFloor; for (const b of this.sim.bodies) { if (!b.active) continue; const q = b.s, on = q[2] > 0 ? w : 0; if (dm.hypot(q[3] + on * q[1], q[4] - on * q[0], q[5]) > 0.002 || dm.hypot(q[22], q[23], q[24] - on) > 0.1) return false; } return true;
   }
-  rec(F, nb) { const s = this.sim, B = s.bodies; { const l = s.ls; F.push(s.t, s.su[0], s.su[1], l && !l.off ? l.z : 0, l ? l.a : 0, l ? l.b : 0); } for (let i = 0; i < nb; i++) { const b = B[i], q = b.s; F.push(q[0], q[1], q[2], q[3], q[4], q[5], q[9], q[10], q[11], q[12], b.spin, b.active ? 1 : 0, b.tipP[3]); const j = b.jt; if (j) F.push(j.x[0], j.x[1], j.x[2], j.x[3], j.x[4], b.tw - b.slip); else F.push(0, 0, 0, 0, 0, 0); } }
+  rec(F, nb) { const s = this.sim, B = s.bodies; { const l = s.ls; F.push(s.t, s.su[0], s.su[1], l && !l.off ? l.z : 0, l ? l.a : 0, l ? l.b : 0); } for (let i = 0; i < nb; i++) { const b = B[i], q = b.s; F.push(q[0], q[1], q[2], q[3], q[4], q[5], q[9], q[10], q[11], q[12], b.spin, b.active ? 1 : 0, b.tipP[3]); const j = b.jt, o = b.mf || Z4; if (j) F.push(j.x[0] + o[0], j.x[1] + o[1], j.x[2], j.x[3] + o[2], j.x[4] + o[3], b.tw - b.slip); else F.push(0, 0, 0, 0, 0, 0); } }
 }

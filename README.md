@@ -4,7 +4,7 @@ Battling spinning tops in the browser, built on a serious physics simulator.
 
 **Play:** https://huntergcook.github.io/Gyre/
 
-Pick a metal, hit Randomize, and battle. Or build a top from scratch: 13 metals, blade shape, moulded plastic trim, core and tip. Battles are computed ahead of the picture, so you can scrub, replay and slow them to 1/100 speed.
+Pick a metal, hit Randomize, and battle. Or build a top from scratch: 50 materials, 16 blade outlines, moulded plastic trim, core and tip. Battles are computed ahead of the picture, so you can scrub, replay and slow them to 1/100 speed.
 
 ## Run it locally
 
@@ -21,7 +21,10 @@ Three.js loads from jsDelivr, so the first visit needs an internet connection. P
 - **Motion:** six degrees of freedom per top at 24 kHz, 144 kHz in contact. Free spinning is solved exactly.
 - **Loose parts:** blade, core, tip and plastic have real clearance, so they clatter against each other after a hit.
 - **Contact:** sharp stepped edges, elastic flattening, blades that bend and ring, permanent dents, work hardening, burrs, flash heating and metal transfer. Metals rarely crack or chip, as in real life.
-- **Materials:** 14 metals plus rust, ferrocerium, glass, ceramic, flint, diamond, ice, chocolate, acrylic and oak. Brittle ones shatter. Sparks depend on the pair.
+- **Materials:** 50, from magnesium to osmium, plus magnets, gallium, memory metal, metallic glass, stone, ice, chocolate, cork and rubber. Magnets pull and brake, gallium embrittles aluminium, sparks depend on the pair.
+- **Breaking:** brittle blades crack from the point of impact into solid pieces that tumble, hit the other top and can break again.
+- **Whole-top contact:** blade, trim, core, gear and tip can all strike each other.
+- **Unbalance:** parts sit slightly off centre and crooked, tips run out of true, floors ripple.
 - **Damage:** tops stay worn between battles, with an inspector that goes to each mark.
 - **Arena:** bowls in five outlines, a rail that meshes tooth by tooth, flexible walls, a loose domed lid that can be knocked off, and a stadium that slides on the table.
 - **Lock:** a three-click ratchet between blade and core.
@@ -40,7 +43,7 @@ node tools/battle.mjs 4 overdrive               # round robin of the classic des
 
 ## What to trust
 
-The mechanics match theory, and solo spin times, round lengths and blade tones land in the range hobbyists have measured on real tops. Known gaps: the fastest attackers still outrun filmed ones, and lock strength, lid clips, casting flaws, floor films, joint play and air swirl are estimates. The Lab tab has the full list, the assumptions you can change, and tools for matching the model to a top you own.
+The mechanics match theory, and solo spin times, round lengths and blade tones land in the range hobbyists have measured on real tops. Known gaps: the fastest attackers still outrun filmed ones, and lock strength, lid clips, casting flaws, floor films, joint play, assembly errors, gallium speed, magnetic braking and air swirl are estimates. The Lab tab has the full list, the assumptions you can change, and tools for matching the model to a top you own.
 
 ## Files
 
