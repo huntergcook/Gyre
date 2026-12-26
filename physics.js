@@ -134,8 +134,10 @@ function jointStep(b, dt) {
     const th = Math.sqrt(x[3] * x[3] + x[4] * x[4]) + 1e-12, px = x[3] / th, py = x[4] / th, vh = v[3] * px + v[4] * py, up = x[2] + th * j.L - gu, dn = th * j.L - x[2]; let f1 = 0, f2 = 0;
     if (up > 0) f1 = Math.max(0, 0.6 * (j.K0 * up + c0 * (v[2] + vh * j.L))); if (dn > 0) f2 = Math.max(0, 0.6 * (j.K0 * dn + c0 * (vh * j.L - v[2])));
     const fx = -f * nx + ft * ny, fy = -f * ny - ft * nx, fz = f2 - f1, M = -(f1 + f2) * j.L; sa += f + f1 + f2;
+    // rubbing round the seat stops the core whirling in it; without this a wobble at the spin rate builds up for ever
+    const vg = v[4] * px - v[3] * py, Mt = -Math.min(j.fr * (f1 + f2) * j.L, 0.3 * j.Im * Math.abs(vg) / h) * (vg > 0 ? 1 : -1), gy = W * (1 - j.wk), v3 = v[3];
     v[0] += (a0 + fx / j.mu + W * W * x[0] + 2 * W * v[1]) * h; v[1] += (a1 + fy / j.mu + W * W * x[1] - 2 * W * v[0]) * h; v[2] += (a2 + (fz + j.pre) / j.mu) * h;      // pre: the lock's spring holds the core up against the blade
-    v[3] += (a3 + M * px / j.Im - W * W * j.wk * x[3]) * h; v[4] += (a4 + M * py / j.Im - W * W * j.wk * x[4]) * h; for (let i = 0; i < 5; i++) x[i] += v[i] * h;
+    v[3] += (a3 + (M * px - Mt * py) / j.Im - W * W * j.wk * x[3] + gy * v[4]) * h; v[4] += (a4 + (M * py + Mt * px) / j.Im - W * W * j.wk * x[4] - gy * v3) * h; for (let i = 0; i < 5; i++) x[i] += v[i] * h;
     // what the tip and the plastic feel: the piece that carries them being jerked about
     const mc = j.mc - j.mt; sb += cup(j.y, j.u, C[0] / j.mt - fx / mc, C[1] / j.mt - fy / mc, C[2] / j.mt - fz / mc, W, LOOSE.tip * j.k, j.K1, j.mt * mc / j.mc, j.z2, j.fr, h, 0);
     if (j.tr) { const mr = j.tr * (j.mb - j.tr) / j.mb; sb += cup(j.w, j.o, -(B[0] - fx) / j.mb, -(B[1] - fy) / j.mb, -(B[2] - fz) / j.mb, W, LOOSE.trim * j.k, j.K2, mr, j.z2, j.fr, h, 0.15); }
@@ -815,10 +817,17 @@ export const FLOORS = {
   bowl:  { name: 'Bowl', note: 'Slopes down to the middle from everywhere, so nobody sits out the fight.', R: 134, k: [[0, 0], [10, .095], [29, .18], [63, .24], [94, .285], [134, .325], [400, .325]] },
   ridge: { name: 'Ridged dish', note: 'Shallow middle, banked ridge, flat shelf outside it.', R: 176, k: [[0, 0], [60, .05], [100, .12], [134, .44], [148, .06], [180, .05], [400, .05]] },
   dish:  { name: 'Smooth dish', note: 'One continuous curve up to the wall.', R: 165, k: [[0, 0], [60, .07], [120, .20], [165, .42], [400, .42]] },
+  // Three built to published measurements of real stadiums (battle zone, ridge and exit sizes from fan wikis, ridge heights from calipers). Slopes between those points are judged from photos.
+  rail3: { name: 'Tournament dish', note: '36.5 cm across. A 3 mm ridge at 21 cm keeps the centre and the rail apart.', R: 182, k: [[0, 0], [30, .035], [70, .085], [95, .13], [98, .50], [103, .50], [107, .05], [140, .10], [172, .20], [182, .26], [400, .26]] },
+  three: { name: 'Classic three-wall dish', note: '34 cm across, 3 cm deep, with a low ridge at 25 cm.', R: 170, k: [[0, 0], [30, .05], [80, .13], [116, .20], [119, .52], [123, .52], [128, .16], [150, .30], [170, .50], [400, .50]] },
+  small: { name: 'Compact dish', note: '28 cm across with a ridge at 21 cm, so there is hardly any shelf.', R: 140, k: [[0, 0], [30, .045], [70, .11], [95, .16], [98, .50], [103, .50], [107, .10], [140, .24], [400, .24]] },
   crater:{ name: 'Crater', note: 'A central dome pushes everyone into one trench.', R: 165, k: [[0, 0], [45, -.17], [85, 0], [120, .20], [165, .55], [400, .55]] },
   flat:  { name: 'Near flat', note: 'Almost no pull to the middle.', R: 140, k: [[0, 0], [140, .05], [400, .05]] },
 };
 export const ARENA_PRESETS = {
+  tourney:   { name: 'Tournament', note: 'To scale: 44 cm square, toothed rail, wide middle exit and two corner exits.', shape: 'round', floor: 'rail3', rail: true, pockets: 5, mouth: 1, wall: 42, lid: true, hole: 270, dome: 14, frame: 215, back: 20, tray: 50, depth: 1, rpm: 0 },
+  classic:   { name: 'Classic Three', note: 'To scale: three walls, three open gaps, no lid. Ring-outs happen.', shape: 'round', floor: 'three', rail: false, pockets: 6, mouth: 1, wall: 36, depth: 1, rpm: 0 },
+  compact:   { name: 'Compact', note: 'To scale: 38 cm square, 28 cm floor, rail and no cover. Things fly out.', shape: 'round', floor: 'small', rail: true, pockets: 5, mouth: .62, wall: 30, frame: 190, back: 36, tray: 74, depth: 1, rpm: 0 },
   basin:     { name: 'The Basin', note: 'Rounded square bowl. The corners keep throwing tops back into the middle.', shape: 'square', floor: 'bowl', rail: false, pockets: 1, mouth: .5, wall: 42, lid: true, depth: 1, rpm: 0 },
   overdrive: { name: 'Overdrive', note: 'Toothed rail that slings geared tips.', shape: 'round', floor: 'bowl', rail: true, pockets: 1, mouth: .5, wall: 42, lid: true, depth: 1, rpm: 0 },
   delta:     { name: 'Delta', note: 'Triangle. Long straights, violent corners.', shape: 'tri', floor: 'ridge', rail: true, pockets: 0, wall: 42, lid: true, depth: 1, rpm: 0 },
@@ -831,12 +840,12 @@ export const ARENA_PRESETS = {
   oldschool: { name: 'Old School', note: 'No lid, three wide exits. Expect ring-outs.', shape: 'round', floor: 'bowl', rail: true, pockets: 3, wall: 42, depth: 1, rpm: 0 },
   sumo:      { name: 'Sumo Table', note: 'No walls, just a low kerb.', shape: 'round', floor: 'bowl', rail: false, pockets: 0, wall: 0, kerb: 6, depth: 0.7, rpm: 0 },
 };
-const POCKETS = [[], [[-90, 46]], [[-90, 38], [90, 38]], [[-90, 44], [-28, 26], [-152, 26]], [[-90, 26], [0, 26], [90, 26], [180, 26]]];
+const POCKETS = [[], [[-90, 46]], [[-90, 38], [90, 38]], [[-90, 44], [-28, 26], [-152, 26]], [[-90, 26], [0, 26], [90, 26], [180, 26]], [[-90, 62], [-37, 36], [-143, 36]], [[-90, 52], [30, 52], [150, 52]]];      // the last two: three exits along one side, and three walls with three gaps
 export function makeArena(cfg) {
   if (typeof cfg === 'string') cfg = ARENA_PRESETS[cfg]; const F = FLOORS[cfg.floor], K = [], dep = cfg.depth ?? 1; let h = 0;
   F.k.forEach(([r, s], i) => { const x = r * 1e-3, y = s * dep, n = F.k[i + 1]; K.push([x, h, y, n ? (n[1] * dep - y) / ((n[0] - r) * 1e-3) : 0]); if (n) h += (y + n[1] * dep) / 2 * (n[0] - r) * 1e-3; });
   const n = K.length, prof = (r, o) => { let i = 1; while (i < n && r > K[i][0]) i++; const k = K[i - 1], u = r - k[0]; o[0] = k[1] + u * (k[2] + 0.5 * k[3] * u); o[1] = k[2] + k[3] * u; };
-  const R = F.R * 1e-3, rho = outline(cfg.shape), t = new Float64Array(4), e = [0, 0], open = !(cfg.wall > 0); prof(R, e); const hR = e[0];
+  const R = F.R * 1e-3, rho = outline(cfg.shape), t = new Float64Array(4), e = [0, 0], open = !(cfg.wall > 0), tray = cfg.frame ? cfg.tray * 1e-3 : 0.077; prof(R, e); const hR = e[0];
   const gap = !open && cfg.pockets ? POCKETS[cfg.pockets].map(([a, w]) => { const q = w * (cfg.mouth ?? 1); return [(a - q / 2) * deg, q * deg]; }) : null;
   const floor = (x, y, o) => {
     rho(x, y, t); const r = t[0], gx = t[1], gy = t[2];
@@ -845,7 +854,7 @@ export function makeArena(cfg) {
       if (gap) {                                          // behind the wall line there is only the pocket floor
         let hole = r > R + 0.003;
         if (!hole) { const a = dm.atan2(y, x); for (const q of gap) { let d = a - q[0]; d -= Math.floor(d / TAU) * TAU; if (d < q[1]) { hole = true; break; } } }
-        if (hole) { o[0] = r > R + 0.077 ? (x * x + y * y > 3.1 ? -1 : BENCH) : -0.045; o[1] = o[2] = 0; return; }
+        if (hole) { o[0] = r > R + tray ? (x * x + y * y > 3.1 ? -1 : BENCH) : -0.045; o[1] = o[2] = 0; return; }
       }
     }
     prof(r, o); if (open && !cfg.kerb && r > R - 0.008) { const v = (r - R + 0.008) / 0.008; o[0] -= 0.0012 * v * v * v; o[1] -= 0.0036 * v * v / 0.008; }
@@ -853,14 +862,14 @@ export function makeArena(cfg) {
   };
   const polar = (a, r) => { rho(dm.cos(a), dm.sin(a), t); return r / t[0]; };       // distance from centre to the outline rho = r along angle a
   const posts = []; if (gap) for (const g of gap) for (let k = 0; k < 2; k++) { const a = g[0] + k * g[1] + (k ? 1 : -1) * 0.004 / R, q = polar(a, R + 0.004); posts.push([dm.cos(a) * q, dm.sin(a) * q]); }
-  const railR = { bowl: 0.098, ridge: 0.121, dish: 0.122, crater: 0.118, flat: 0.112 }[cfg.floor];
+  const railR = { bowl: 0.098, ridge: 0.121, dish: 0.122, crater: 0.118, flat: 0.112, rail3: 0.166, small: 0.126, three: 0.155 }[cfg.floor];
   // A clear dome resting on the wall, with a round launch opening. Height above the wall: H (1 - (rho / R)^2).
   const lid = !open && cfg.lid ? { clip: cfg.clip ?? 25, H: (cfg.dome ?? 34) * 1e-3, ro: Math.min(R * 0.9, (cfg.hole ?? 170) * 5e-4), zt: hR + cfg.wall * 1e-3 } : null; if (lid) lid.z = r => lid.zt + lid.H * (1 - r * r / (R * R)), lid.zo = lid.z(lid.ro);
   const rail = cfg.rail ? { R: railR, h: 0.005, gap: gap ? [[(-90 - (15 + 19 * (cfg.mouth ?? 1))) * deg, (30 + 38 * (cfg.mouth ?? 1)) * deg]] : null, guides: [] } : null;
   // where the rail stops for the main exit, two low dividers run out from its ends to the exit posts, so the outer shelf isn't a racetrack
   if (rail && gap) { const g = rail.gap[0]; for (const [a, k] of [[g[0], 0], [g[0] + g[1], 1]]) { const r = polar(a, railR), P = posts[k]; rail.guides.push([dm.cos(a) * r, dm.sin(a) * r, P[0], P[1], k]); } }
   return {
-    lid, cfg, R, prof, rho, floor, gap, posts, polar, open, kerb: open && cfg.kerb ? hR + cfg.kerb * 1e-3 : 0, steep2: 0.0064, hR, outR: open ? R + 0.004 : R + 0.014, floorW: cfg.shape === 'round' ? (cfg.rpm || 0) * TAU / 60 : 0,
+    lid, cfg, R, tray, prof, rho, floor, gap, posts, polar, open, kerb: open && cfg.kerb ? hR + cfg.kerb * 1e-3 : 0, steep2: 0.0064, hR, outR: open ? R + 0.004 : R + 0.014, floorW: cfg.shape === 'round' ? (cfg.rpm || 0) * TAU / 60 : 0,
     wall: open ? null : { R, top: hR + cfg.wall * 1e-3, lip: hR + 0.008 }, rail,
   };
 }

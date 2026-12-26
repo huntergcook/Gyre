@@ -58,7 +58,7 @@ export class Sound {
     let pk = 0; for (let i = 0; i < n; i++) pk = Math.max(pk, Math.abs(L[i]), Math.abs(R[i])); const g = .8 * Math.sqrt(k) / (pk || 1); for (let i = 0; i < n; i++) { L[i] *= g; R[i] *= g; } return [L, R];
   }
   shatter(kind, pan = 0, k = 1) {
-    if (!this.on || !this.ctx) return; const c = this.ctx, [L, R] = k === 1 && this.brk?.[kind] || this.breakage(kind, k, 1 + Math.random() * 1e6 | 0), b = c.createBuffer(2, L.length, this.fs); b.copyToChannel(L, 0); b.copyToChannel(R, 1);
+    if (!this.on || !this.ctx) return; const c = this.ctx, [L, R] = (k === 1 ? this.brk?.[kind] : this.brk?.[kind]?.small[Math.random() * 3 | 0]) || this.breakage(kind, k, 1 + Math.random() * 1e6 | 0), b = c.createBuffer(2, L.length, this.fs); b.copyToChannel(L, 0); b.copyToChannel(R, 1);
     const s = c.createBufferSource(), p = c.createStereoPanner(); s.buffer = b; p.pan.value = Math.max(-1, Math.min(1, pan)); s.connect(p); p.connect(this.pre); s.start();
   }
   setRoom(k) { this.room = k; if (!this.ctx) return; const q = ROOMS[k], fs = this.fs, L = Math.max(64, Math.round(fs * Math.min(2.6, q.t * 3.4 + .03 * q.s))), ir = this.ctx.createBuffer(2, L, fs); for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); let lp = 0; if (q.t) for (let i = 0; i < L; i++) { const t = i / fs, a = .06 + .8 * Math.exp(-t * 2.2 / q.t); lp += ((Math.random() * 2 - 1) - lp) * a; d[i] = i < fs * .012 * q.s ? 0 : lp * Math.exp(-t / (q.t * .57)) * .16 / Math.sqrt(q.s); } for (const [ms, v] of c ? [[2.1, .42], [6.4, .3], [9.8, -.24], [15.3, .2]] : [[2.6, .4], [5.7, -.32], [11.2, .22], [13.9, .2]]) { const i = Math.round(ms * q.s * fs / 1000); if (i < L) d[i] += v / Math.sqrt(q.s); } } this.rv.buffer = ir; this.wet.gain.value = q.wet; }
@@ -69,14 +69,14 @@ export class Sound {
       const sv = this.solved && this.solved[i], add = (f, n, w, sg, sh) => { const o = new Mode(f, 1 / eta, w * g * f / (f + 1800) * .00032, fs, sg * n); o.f0 = f; o.free = 1 / free; o.held = 1 / eta; o.sh = sh; o.k = 1; ring.push(o); };
       if (sv) for (const m of sv) { if (m.f > 17000) continue; const a = m.plane ? m.rad : m.ax; let s2 = 0; for (const v of a) s2 += v * v; const rm = Math.sqrt(s2 / a.length) || 1, sh = Float32Array.from(a, v => Math.min(2, Math.abs(v) / rm)); for (const sg of [-1, 1]) add(m.f, m.n, (m.plane ? 1 : .55) / Math.max(1, m.n - 1) * .6, sg, sh); }
       else ringModes(b).forEach(([f, n, w]) => { for (const sg of [-1, 1]) add(f * (1 + sg * .0035), n, w, sg, null); });
-      this.brk ||= {}; if (m.brittle && !this.brk[b.metal]) this.brk[b.metal] = this.breakage(b.metal, 1, i + 3);      // worked out before it is needed
+      this.brk ||= {}; if (m.brittle && !this.brk[b.metal]) { this.brk[b.metal] = this.breakage(b.metal, 1, i + 3); this.brk[b.metal].small = [1, 2, 3].map(q => this.breakage(b.metal, .35, q * 31 + i)); }      // worked out before it is needed
       const [bf, bq] = BITS[b.metal] || BITS.aluminium, bits = RATIO.map((k, j) => new Mode(Math.min(16000, bf * k * (.95 + .1 * rnd(i * 5 + j + 70))), bq, .00030 / (1 + j * .5), fs));
       const body = [[1150, 8, .000036], [1980, 10, .000034], [3150, 12, .000034]].map(([f, q, a]) => new Mode(f * (.94 + .12 * rnd(i + 3)), q, a, fs)); // loose parts. Pitches scale as wave speed over size for 2 to 8 g mouldings of this size: a cup-shaped core, a stubby tip, a thin cover. Estimates, spread a little from top to top.
       const vary = k => .92 + .16 * rnd(i * 13 + k), mk = (l, k) => l.map(([f, q, a], j) => new Mode(f * vary(k + j), q, a * 1.7, fs)), tr = s.trim && s.trim.style && s.trim.style !== 'none', th = Math.sqrt(3 / (s.trim?.h || 3));
       const core = mk([[3350, 26, .00010], [5150, 30, .00013], [7300, 30, .00012], [9900, 26, .00009], [13200, 22, .00005]], 20), small = mk([[6200, 24, .00016], [8700, 28, .00018], [11800, 24, .00013], ...(tr ? [[2650 * th, 14, .00007], [4450 * th, 16, .00010], [7100 * th, 15, .00009]] : [])], 40);
       return { ring, body, bits, core, small, lp: 0, nz: 0, ph: 0, bp1: 0, bp2: 0, pan: [.7, .7], lobes: Math.max(1, Math.round(b.lobes)), depth: b.depth, R: b.R * 1e-3 };
     });
-    const R = ({ bowl: .15, ridge: .176, dish: .165, crater: .165, flat: .14 }[arena?.floor] || .17), f0 = 49 * (.17 / R) ** 2 * (1 + .25 * (arena?.depth ?? 1)), H = (arena?.wall || 0) * 1e-3;      // curvature stiffens the dish a little
+    const R = ({ bowl: .15, ridge: .176, dish: .165, crater: .165, flat: .14, rail3: .182, three: .17, small: .14 }[arena?.floor] || .17), f0 = 49 * (.17 / R) ** 2 * (1 + .25 * (arena?.depth ?? 1)), H = (arena?.wall || 0) * 1e-3;      // curvature stiffens the dish a little
     this.dish = PLATE.map(([k, a], i) => new Mode(f0 * k * (.98 + .04 * rnd(i)), 15 + 8 * rnd(i + 9), a * .000010, fs)); const fw = H ? .56 * .87 / (H * H) : 0; this.panel = H ? [[1, 1], [2.3, .6], [6.27, .5], [9.1, .3]].map(([k, a], i) => new Mode(fw * k, 13 + i, a * .000034, fs)) : [];
     this.noise = new Float32Array(1 << 16); let p = 0; for (let i = 0; i < this.noise.length; i++) this.noise[i] = Math.random() * 2 - 1; this.np = 0; this.sc = 0;
   }

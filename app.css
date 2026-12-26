@@ -39,6 +39,7 @@ button:disabled{opacity:.45;cursor:default}
 #dock button,#dock .sel{background:#2b2d34;color:#fff}#dock button:hover{background:#3a3d46}
 .sel{display:flex;align-items:center;gap:6px;font-size:14px;padding-right:4px}.sel span{color:#b9bac0}
 .sel select{background:none;border:0;color:#fff;font-size:16px;height:44px}.sel option{background:#2b2d34}
+#dock #crazy{font:italic 800 22px/1 var(--disp);padding:0 16px;background:linear-gradient(100deg,#ff2f9c,#ff7a18 45%,#ffd12e);color:#17181c}#dock #crazy:hover{filter:brightness(1.12)}#dock #crazy[aria-pressed=true]{background:#17181c;color:#fff;box-shadow:inset 0 0 0 3px #ff7a18}#dock #crazy[aria-busy]{opacity:.6}
 #replay{display:flex;gap:6px;align-items:center;white-space:nowrap}
 #nav{display:flex;gap:6px;align-items:center}#dock #nav button{background:none;font:700 21px/1 var(--disp)}#dock #nav button[aria-pressed=true]{background:#fbf7ec;color:#17181c}
 #dock #nav #launch{background:var(--sun);color:#17181c;font:italic 800 28px/1 var(--disp);min-height:50px;padding:0 28px;box-shadow:0 4px 0 #b98a00}#dock #nav #launch:hover{background:#ffdf66}#dock #nav #launch:active{transform:translateY(3px);box-shadow:0 1px 0 #b98a00}

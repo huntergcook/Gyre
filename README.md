@@ -26,11 +26,16 @@ Three.js loads from jsDelivr, so the first visit needs an internet connection. P
 - **Whole-top contact:** blade, trim, core, gear and tip can all strike each other.
 - **Unbalance:** parts sit slightly off centre and crooked, tips run out of true, floors ripple.
 - **Damage:** tops stay worn between battles, with an inspector that goes to each mark.
+- **Real stadiums:** three arenas built to published measurements (square with toothed rail and three exits, classic three-wall, compact).
 - **Arena:** bowls in five outlines, a rail that meshes tooth by tooth, flexible walls, a loose domed lid that can be knocked off, and a stadium that slides on the table.
 - **Lock:** a three-click ratchet between blade and core.
 - **Wear:** tops keep their dents, scratches, cracks and lost balance from battle to battle.
 - **Launch:** a hand pulling a rack or cord, with human scatter.
 - **Sound:** no samples. Pitches come from a vibration solve of each blade's outline.
+
+## Crazy mode
+
+The Crazy button (or the C key) takes the same battle somewhere else: burning up through an atmosphere, riding a storm sea, orbiting a black hole. It only reads the recording and never touches the physics. It has flashing lights, which are toned down when the system asks for reduced motion.
 
 ## Check it
 
@@ -55,6 +60,7 @@ The mechanics match theory, and solo spin times, round lengths and blade tones l
 | `modes.js`, `audio.js`, `acoustics.js` | blade vibration, sound, recording analysis |
 | `render.js`, `scars.js`, `trace.js` | drawing, marks cut into the metal, path-traced photos |
 | `lab.js`, `study.js` | experiments, theory checks, stored results |
+| `crazy.js`, `ride.js` | crazy mode: worlds, particles, auras, hit effects, and the journey |
 | `main.js`, `app.css`, `index.html` | interface |
 
 An independent project. Not affiliated with any toy maker.
