@@ -580,6 +580,7 @@ export class Sim {
   // Fatigue. Each hit bends the ring; the crack at that lobe's root sees K = 1.12 s sqrt(pi a), grows by a Paris law scaled by
   // stiffness, with a threshold of 2.5 (E/205) below which nothing grows, and once K passes the toughness the lobe breaks off.
   fatigue(b, t, where) {
+    if (b.def.mat.soft) return;      // rubber folds out of the way instead of loading its root
     const d = b.def, m = d.base; if (!b.cr || !d.ringM || b.piece != null && !b.cr) return; const n = d.lobes, sp = d.spec ? d.spec.spin : 1; let u = where; if (sp < 0) u = 1 - u; const k = Math.floor((u - Math.floor(u)) * n) % n, a = b.cr[k]; if (a < 0) return;
     const w = d.wNotch, sig = 6 * 0.24 * t.peak * d.Rm / (d.thick * w * w) * 1e-6, K = 1.12 * sig * Math.sqrt(Math.PI * a) / p15(Math.max(0.08, 1 - a / w)); const x = K * 205 / m.E; b.cr[k] = a + Math.min(0.2 * w, 6.9e-12 * Math.max(0, x * x * x - 15.6)); const Kc = m.Kc * dm.ip(1 - (b.lme || 0), 3) + 0.4 * (b.lme || 0); b.Kmax = Math.max(b.Kmax || 0, K / Kc);
     if (K < Kc) { if (b.cr[k] > 5e-4 && a <= 5e-4) this.events.push({ type: 'crack', t: this.t, a: b.id, p: t.p, ia: where, L: b.cr[k] }); return; }
@@ -629,7 +630,7 @@ export class Sim {
   // same-spin rims close at almost 50 m/s, and a tooth must not travel further than its own edge radius per step.
   step() {
     const B = this.bodies; let near = false;
-    for (let i = 0; i < B.length && !near; i++) if (B[i].active) for (let j = i + 1; j < B.length; j++) if (B[j].active && !(B[i].asleep || B[j].asleep)) {
+    for (let i = 0; i < B.length && !near; i++) if (B[i].active) for (let j = i + 1; j < B.length; j++) if (B[j].active && !(B[i].asleep && B[j].asleep)) {
       const s = B[i].s, q = B[j].s, dx = q[X] - s[X], dy = q[X + 1] - s[X + 1], r = B[i].Rm + B[j].Rm + 0.0002; if (dx * dx + dy * dy < r * r) { if ((B[i].ring || B[j].ring) && (s[V] - q[V]) * (s[V] - q[V]) + (s[V + 1] - q[V + 1]) * (s[V + 1] - q[V + 1]) + (s[V + 2] - q[V + 2]) * (s[V + 2] - q[V + 2]) < 0.6 && Math.abs(B[i].spin) + Math.abs(B[j].spin) < 60) continue; near = true; break; }
     }
     if (!near) near = this.nearWall();
@@ -651,7 +652,7 @@ export class Sim {
   sub() {
     const B = this.bodies, dt = this.dt; 
     for (let i = 0; i < B.length; i++) {
-      const b = B[i]; if (!b.active || b.asleep) continue; const s = b.s;
+      const b = B[i]; if (!b.active) continue; const s = b.s;
       s[F] = 0; s[F + 1] = 0; s[F + 2] = -b.def.m * this.g; s[T] = 0; s[T + 1] = 0; s[T + 2] = 0; b.bladeT = 0; b.coreT = 0;
       this.floorContact(b); this.walls(b);
     }
@@ -672,7 +673,7 @@ export class Sim {
       for (const b of B) if (b.active && b.s[X + 2] > -0.012) { b.s[F] -= b.def.m * ax; b.s[F + 1] -= b.def.m * ay; }
     }
     for (let i = 0; i < this.tops; i++) for (let j = i + 1; j < this.tops; j++) if (B[i].active && B[j].active && ((B[i].def.met.Br || 0) + (B[j].def.met.Br || 0) > 0)) this.magnets(B[i], B[j]);
-    for (let i = 0; i < B.length; i++) if (B[i].active) for (let j = i + 1; j < B.length; j++) if (B[j].active) { if ((B[i].asleep || B[j].asleep) && !this.rouse(B[i], B[j])) continue; this.pair(B[i], B[j]); const s = B[i].s, q = B[j].s, dx = q[X] - s[X], dy = q[X + 1] - s[X + 1], dz = q[X + 2] - s[X + 2], l = B[i].Rm + B[j].Rm; if (dx * dx + dy * dy + dz * dz < l * l) this.parts(B[i], B[j]); }
+    for (let i = 0; i < B.length; i++) if (B[i].active) for (let j = i + 1; j < B.length; j++) if (B[j].active) { if (B[i].asleep && B[j].asleep) continue; if (B[i].asleep || B[j].asleep) this.rouse(B[i], B[j]); this.pair(B[i], B[j]); const s = B[i].s, q = B[j].s, dx = q[X] - s[X], dy = q[X + 1] - s[X + 1], dz = q[X + 2] - s[X + 2], l = B[i].Rm + B[j].Rm; if (dx * dx + dy * dy + dz * dz < l * l) this.parts(B[i], B[j]); }
     for (let i = 0; i < B.length; i++) {
       const b = B[i]; if (!b.active || b.asleep) continue; const s = b.s, d = b.def, im = b.im * dt;
       if (b.md && b.md.on) flexStep(b.md, dt); if (b.jt) { jointStep(b, dt); if (i < this.tops) { this.av[this.tops + 2 + i] += b.jt.A; this.av[this.tops * 2 + 2 + i] += b.jt.B; } b.jt.A = b.jt.B = 0; }
@@ -719,7 +720,7 @@ export class Sim {
     this.events.push({ type: 'shatter', t: this.t, a: b.id, p: [s[X], s[X + 1], s[X + 2]], v: [s[V], s[V + 1], s[V + 2]], w, ax: [s[A], s[A + 1], s[A + 2]], e1: [s[E1], s[E1 + 1], s[E1 + 2]], at: t.p, ia: where, cuts: C.map(v => v / TAU), peak: t.peak, lme: b.lme || 0 });
     this.burst(b, 'Shattered'); const R = b.c.R; for (let i = 0; i < n; i++) this.piece(b, d, R, C[i], i < n - 1 ? C[i + 1] : a0 + TAU, b.id);
   }
-  // pieces that have come to rest are left out of the sums until something moving comes near
+  // pieces that have come to rest are held still, though they can be leant on, until something moving comes near
   rouse(a, b) {
     if (a.asleep && b.asleep) return false; const m = a.asleep ? b : a, q = a.asleep ? a : b, s = m.s, o = q.s, dx = s[X] - o[X], dy = s[X + 1] - o[X + 1], r = m.Rm + q.Rm + 0.0004; if (dx * dx + dy * dy > r * r || Math.abs(s[X + 2] - o[X + 2]) > r || s[V] * s[V] + s[V + 1] * s[V + 1] + s[V + 2] * s[V + 2] < 0.0016 && Math.abs(m.spin) < 4) return false; q.asleep = false; q.dozy = 0; return true;
   }
@@ -758,7 +759,9 @@ export class Sim {
   }
   kill(b, how) { if (!b.alive) return; b.alive = false; b.fin = how; b.finT = this.t; this.events.push({ type: 'out', how, t: this.t, a: b.id, p: [b.s[X], b.s[X + 1], b.s[X + 2]] }); }
   referee(dt) {
-    for (const b of this.bodies) if (b.ring && b.active && !b.asleep) { const s = b.s, still = s[V] * s[V] + s[V + 1] * s[V + 1] + s[V + 2] * s[V + 2] < 0.0009 && s[W] * s[W] + s[W + 1] * s[W + 1] + s[W + 2] * s[W + 2] < 6; b.dozy = still ? (b.dozy || 0) + 1 : 0; if (b.dozy > 14 || this.t - b.born / RATE > 9) { b.asleep = true; for (let i = V; i < V + 3; i++) s[i] = 0; for (let i = L; i < L + 3; i++) s[i] = 0; for (let i = W; i < W + 3; i++) s[i] = 0; b.spin = 0; } }
+    // last resort: a loose part going faster than anything here could throw it is a numerical accident, so it leaves the battle
+    for (const b of this.bodies) if (b.piece != null && b.active) { const s = b.s; if (!(s[V] * s[V] + s[V + 1] * s[V + 1] + s[V + 2] * s[V + 2] < 8100)) { b.active = false; for (let i = V; i < V + 3; i++) s[i] = 0; for (let i = L; i < L + 3; i++) s[i] = 0; for (let i = W; i < W + 3; i++) s[i] = 0; b.spin = 0; for (let i = X; i < X + 3; i++) if (!isFinite(s[i])) s[i] = -1; } }
+    for (const b of this.bodies) if (b.ring && b.active && !b.asleep) { const s = b.s, old = this.n - b.born > 9 * RATE, still = s[V] * s[V] + s[V + 1] * s[V + 1] + s[V + 2] * s[V + 2] < (old ? 0.0036 : 0.0009) && s[W] * s[W] + s[W + 1] * s[W + 1] + s[W + 2] * s[W + 2] < (old ? 60 : 6); b.dozy = still ? (b.dozy || 0) + 1 : 0; if (b.dozy > 14) { b.asleep = true; for (let i = V; i < V + 3; i++) s[i] = 0; for (let i = L; i < L + 3; i++) s[i] = 0; for (let i = W; i < W + 3; i++) s[i] = 0; b.spin = 0; } }
     let alive = 0, last = null;
     for (let i = 0; i < this.tops; i++) {
       const b = this.bodies[i], s = b.s; b.tilt = dm.acos(Math.max(-1, Math.min(1, s[A + 2])));
