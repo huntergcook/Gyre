@@ -35,7 +35,7 @@ Three.js loads from jsDelivr, so the first visit needs an internet connection. P
 
 ## Crazy mode
 
-The Crazy button (or the C key) takes the same battle somewhere else: burning up through an atmosphere, riding a storm sea, orbiting a black hole. It only reads the recording and never touches the physics. It has flashing lights, which are toned down when the system asks for reduced motion.
+The Crazy button (or the C key) takes the same battle on a trip through eleven places: burning up through an atmosphere, a storm sea, a black hole, a sold-out show, a volcano, a neon city, the deep ocean, the inside of a giant clock, the northern lights, a fractal and a digital void. Next (or N) skips ahead. Each place reacts to the hits and has its own synthesized soundtrack, part of it played by how much spin the tops have left. It only reads the recording and never touches the physics. It has flashing lights, which are toned down when the system asks for reduced motion.
 
 ## Check it
 
@@ -60,7 +60,7 @@ The mechanics match theory, and solo spin times, round lengths and blade tones l
 | `modes.js`, `audio.js`, `acoustics.js` | blade vibration, sound, recording analysis |
 | `render.js`, `scars.js`, `trace.js` | drawing, marks cut into the metal, path-traced photos |
 | `lab.js`, `study.js` | experiments, theory checks, stored results |
-| `crazy.js`, `ride.js` | crazy mode: worlds, particles, auras, hit effects, and the journey |
+| `crazy.js`, `ride.js`, `worlds.js`, `crazysound.js` | crazy mode: particles, auras and hit effects, the journey, the places, the soundtrack |
 | `main.js`, `app.css`, `index.html` | interface |
 
 An independent project. Not affiliated with any toy maker.

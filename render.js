@@ -186,7 +186,7 @@ export class Stage {
     const key = this.key = new THREE.SpotLight('#fff4e6', 12500, 0, .36, .6, 2); key.position.set(-16, -22, 52); key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.camera.near = 25; key.shadow.camera.far = 90; key.shadow.bias = -.0004; key.shadow.normalBias = .04; key.shadow.radius = 5;
     const rim = new THREE.DirectionalLight('#bcd4ff', .7); rim.position.set(20, 34, 18); this.flash = [new THREE.PointLight('#ffd6a0', 0, 30, 2), new THREE.PointLight('#ffd6a0', 0, 30, 2)];
     this.scene.add(key, key.target, rim, ...this.flash); key.shadow.camera.layers.enableAll(); for (const l of [key, rim, ...this.flash]) l.layers.enableAll();
-    this.u = { uN: T(0), uP: T(Array.from({ length: MAXT }, () => new THREE.Vector4())), uAx: T(Array.from({ length: MAXT }, () => new V3(0, 0, 1))), uC: T(Array.from({ length: MAXT }, () => new THREE.Color())), uTrail: T(null), uHalf: T(20), uWear: T(1), uShowPath: T(1), uCz: T(0), uCt: T(0), uCw: T(0), uCh: T(0), uWv: T(Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 0, 9))), uWc: T(Array.from({ length: 6 }, () => new THREE.Color())) };
+    this.u = { uN: T(0), uP: T(Array.from({ length: MAXT }, () => new THREE.Vector4())), uAx: T(Array.from({ length: MAXT }, () => new V3(0, 0, 1))), uC: T(Array.from({ length: MAXT }, () => new THREE.Color())), uTrail: T(null), uHalf: T(20), uWear: T(1), uShowPath: T(1), uCz: T(0), uCt: T(0), uCw: T(0), uCh: T(0), uCb: T(new THREE.Color()), uCp: T(0), uCe: T(0), uWv: T(Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 0, 9))), uWc: T(Array.from({ length: 6 }, () => new THREE.Color())) };
     this.tops = []; this.sparks = new Sparks(this.scene); this.debris = new Debris(this.scene); this.dust = new Debris(this.scene, 320); this.dust.m.castShadow = false; this.shards = new Debris(this.scene, 700); this.arena = null; this.blobs = [];
     this.trail = new Trail(r); this.u.uTrail.value = this.trail.rt.texture;
     this.buildDeck(); this.setQuality(quality); this.shake = 0; this.time = 0;
@@ -407,7 +407,7 @@ const clamp01 = v => Math.max(0, Math.min(1, v)), Q = new THREE.Quaternion(), Q2
 function floorShader(sh) {
   sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvW=position;');
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-    varying vec3 vW; uniform int uN; uniform vec4 uP[${MAXT}]; uniform vec3 uAx[${MAXT}]; uniform vec3 uC[${MAXT}]; uniform sampler2D uTrail; uniform float uHalf,uWear,uShowPath,uR,uCz,uCt,uCh; uniform int uCw; uniform vec4 uWv[6]; uniform vec3 uWc[6]; uniform vec3 uLine;
+    varying vec3 vW; uniform int uN; uniform vec4 uP[${MAXT}]; uniform vec3 uAx[${MAXT}]; uniform vec3 uC[${MAXT}]; uniform sampler2D uTrail; uniform float uHalf,uWear,uShowPath,uR,uCz,uCt,uCh,uCp,uCe; uniform vec3 uCb; uniform int uCw; uniform vec4 uWv[6]; uniform vec3 uWc[6]; uniform vec3 uLine;
     float h21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
     float vn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y); }`)
     .replace('#include <color_fragment>', `#include <color_fragment>
@@ -424,10 +424,17 @@ function floorShader(sh) {
       for(int i=0;i<${MAXT};i++){ if(i>=uN) break; vec3 dv=uP[i].xyz-vW; float a=uP[i].w, h2=max(dv.z,.05); float d2=dot(dv.xy,dv.xy); float occ=a*a/(a*a+h2*h2*1.2+max(0.,d2-a*a*.55)*2.2); outgoingLight*=1.-.80*occ*occ;
         float dn=dot(Rw,uAx[i]); if(abs(dn)>.02){ float t=dot(dv,uAx[i])/dn; if(t>0.){ vec3 q=vW+Rw*t-uP[i].xyz; float rho=length(q), bl=.12+t*.10; float cv=1.-smoothstep(a-bl,a+bl*.5,rho); float rim=smoothstep(a*.55,a*.98,rho); vec3 cc=mix(uC[i]*.22,vec3(.55),rim); outgoingLight=mix(outgoingLight,cc,cv*fr*1.5*(1.-.5*float(uN>4))); } } }
       // crazy mode: the floor is dark glass that carries the shock of every hit as light
-      if(uCz>0.){ float rr=length(vW.xy), an=atan(vW.y,vW.x), px=fwidth(rr)+.004; vec3 e=vec3(0.); vec2 hs=vec2(1.,1.732), hp=vW.xy*.62, ha=mod(hp,hs)-hs*.5, hb=mod(hp-hs*.5,hs)-hs*.5, hg=abs(dot(ha,ha)<dot(hb,hb)?ha:hb); float hd=max(dot(hg,normalize(hs)),hg.x), hx=smoothstep(.5-px*.9-.025,.5,hd); vec3 bc=uCw==0?vec3(1.,.22,.03):uCw==1?vec3(.05,.55,.75):vec3(.42,.12,1.); e+=bc*hx*(.10+.10*sin(rr*.9-uCt*3.))*.8;
+      if(uCz>0.){ float rr=length(vW.xy), an=atan(vW.y,vW.x), px=fwidth(rr)+.004; vec3 e=vec3(0.); vec2 hs=vec2(1.,1.732), hp=vW.xy*.62, ha=mod(hp,hs)-hs*.5, hb=mod(hp-hs*.5,hs)-hs*.5, hg=abs(dot(ha,ha)<dot(hb,hb)?ha:hb); float hd=max(dot(hg,normalize(hs)),hg.x), hx=smoothstep(.5-px*.9-.025,.5,hd); vec3 bc=uCb; if(uCw==5||uCw==7||uCw==10) hx*=.25; e+=bc*hx*(.10+.10*sin(rr*.9-uCt*3.))*.8;
         for(int i=0;i<6;i++){ float t=uWv[i].w; if(t>1.4) continue; float d=distance(vW.xy,uWv[i].xy), w=(d-t*24.)*.75; float g=exp(-w*w)+.35*exp(-(w+2.6)*(w+2.6)); e+=uWc[i]*uWv[i].z*exp(-t*3.4)*(g*(.55+2.6*hx)+exp(-d*.55)*exp(-t*6.)*1.4); }
         for(int i=0;i<uN;i++){ float d=distance(vW.xy,uP[i].xy); vec3 c=uC[i]; e+=c*exp(-d*.42)*(.22+1.1*hx)*.9; }
-        if(uCw==0){ float c1=vn(vW.xy*.55+3.), c2=vn(vW.xy*1.3), cr=1.-smoothstep(.0,.075,abs(c1*.65+c2*.35-.5)); e+=vec3(1.,.25,.03)*cr*uCh*(.9+.5*sin(uCt*4.+rr))*1.7*smoothstep(1.5,9.,rr); }
+        if(uCw==5){ vec2 q=abs(fract((vW.xy+vec2(0.,uCt*7.))/2.4)-.5); float l=smoothstep(.5-px*.35-.02,.5,max(q.x,q.y)); e+=(bc*.55+vec3(.0,.35,.6)*(.5+.5*sin(rr*.6-uCt*4.)))*l*(.35+.6*uCp+uCe); }
+        if(uCw==7){ vec2 c=floor(vW.xy/2.3), q=abs(fract(vW.xy/2.3)-.5); float h=h21(c+floor(uCt*2.1333)*.37); vec3 k=.5+.5*cos(6.2832*(h+vec3(0.,.33,.67))); e+=k*step(.45,h21(c+floor(uCt*2.1333)*1.7+3.))*smoothstep(.47,.40,max(q.x,q.y))*(.10+.42*uCp+.5*uCe); }
+        if(uCw==10){ vec2 c=floor(vW.xy/.9), q=fract(vW.xy/.9); vec2 b=floor(q*vec2(4.,5.)); float on=step(.55,h21(c*7.3+b+floor(uCt*(1.+4.*h21(c)))))*step(.12,q.x)*step(.12,q.y), r2=fract(h21(vec2(c.x,2.))+c.y*.045+uCt*(.25+.4*h21(vec2(c.x,5.)))); e+=bc*on*pow(r2,5.)*(.8+1.5*uCe); }
+        if(uCw==4){ float cs=pow(1.-abs(2.*vn(vW.xy*.5+vn(vW.xy*.32+uCt*.25)*2.+uCt*.15)-1.),7.); e+=vec3(.08,.5,.5)*cs*.8; }
+        if(uCw==9){ float c1=pow(1.-abs(2.*vn(vW.xy*.42+7.)-1.),22.)+.6*pow(1.-abs(2.*vn(vW.xy*1.1+3.)-1.),20.); e+=mix(vec3(.1,.75,.85),vec3(.2,1.,.55),vn(vW.xy*.2+uCt*.2))*c1*(.35+1.6*uCe); }
+        if(uCw==8){ float tk=abs(fract(an*60./6.28318)-.5), ta=abs(fract(an*12./6.28318)-.5), r0=uR*1.12; e+=bc*(smoothstep(.40,.46,tk)*smoothstep(.45,.3,abs(rr-r0)-.15)+smoothstep(.455,.475,ta)*smoothstep(.45,.3,abs(rr-r0+.7)-.5))*.8; float a0=-floor(uCt*2.)*.105, da=an-a0; da-=floor(da/6.28318+.5)*6.28318; e+=vec3(1.,.55,.15)*smoothstep(.09,.0,abs(da)*rr)*step(rr,r0)*.9; }
+        if(uCw==6){ e+=(.5+.5*cos(6.2832*(rr*.12-uCt*.25+an*.3183*2.+vec3(0.,.33,.67))))*pow(vn(vec2(an*3.+rr*.5,rr*.9-uCt)),2.)*.35*(1.+uCe); }
+        if(uCw==0||uCw==3){ float c1=vn(vW.xy*.55+3.), c2=vn(vW.xy*1.3), cr=1.-smoothstep(.0,.075,abs(c1*.65+c2*.35-.5)); e+=vec3(1.,.25,.03)*cr*(uCw==3?.75+uCe:uCh)*(.9+.5*sin(uCt*4.+rr))*1.7*smoothstep(1.5,9.,rr); }
         if(uCw==2){ float sw=vn(vec2(an*2.5+log(rr+.6)*3.2-uCt*.9,log(rr+.6)*4.)); e+=mix(vec3(.25,.06,.9),vec3(1.,.42,.1),smoothstep(9.,1.,rr))*pow(sw,3.)*.7; }
         e+=tr.rgb*uShowPath*2.2; outgoingLight+=e; }
       #include <opaque_fragment>`);
