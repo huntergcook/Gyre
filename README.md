@@ -60,8 +60,9 @@ Examples of what the engine's tops can be used for. They live in `showcases/` an
 
 Steer a top from your garage through a downtown, a castle or a supermarket with WASD. It keeps its outline, metal and mass spread, scaled up to the map.
 
-- Every building bay, cut stone and shelf carries weight. Cut enough away and the load moves to its neighbours, they fail in turn, and what is left unsupported falls as a solid piece.
-- Falling pieces crush the weaker side first, snap where they bend most, and end as rubble that piles up and gets in your way.
+- Every building bay, cut stone and shelf carries weight. Cut one row of columns and a tower stands. Cut two and that side can shear off while the rest stays up. Cut enough and it all comes down.
+- Overloaded walls crack and lose their windows before they go. Falling sections crush the weaker side first, snap where they bend most, and break into the slabs, wall panels and columns they were made of.
+- Rubble piles up and gets in your way.
 - Speed comes out of the spin, and so does every hit. Turn off the hub motor and the launch is all the energy you get.
 - This part is a game-speed model, much coarser than the battles. Densities and safety factors are typical values, not taken from real buildings.
 
