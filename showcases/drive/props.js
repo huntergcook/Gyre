@@ -1,7 +1,7 @@
 // Driving mode: every loose thing, built from a few solids with real proportions. White parts take the paint colour of each individual one.
 import * as THREE from 'three';
 import { mergeGeo } from './geo.js';
-import { BODY, PEEK } from './cells.js';
+import { BODY } from './cells.js';
 import { NZ } from './noise.js';
 const C = c => new THREE.Color(c), TAU = Math.PI * 2;
 class Kit {
@@ -59,8 +59,8 @@ export function propMaterial(U) {
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${BODY}\nattribute vec4 aM; attribute vec4 aP; attribute vec3 aT; varying vec4 vM; varying vec3 vT; varying vec3 vL; varying vec3 vW; varying float vD;
       vec3 dent(vec3 p,vec3 s,float d,float q){ if(d<=0.) return p; vec3 u=p/s; vec3 w=vec3(sin(u.y*5.+q*9.+u.z*3.),sin(u.x*6.+q*17.),sin(u.x*4.+u.y*5.+q*5.)); p+=w*s*.05*min(d,3.); p.z*=1.-.16*min(d,3.)*(.6+.4*sin(u.x*4.+q*7.)); return p; }`)
       .replace('#include <beginnormal_vertex>', 'vec3 bo; vec4 bq; bpose(aP.x,bo,bq); vec3 objectNormal=qrot(bq,normal);').replace('#include <begin_vertex>', 'vM=aM; vT=aT; vD=aP.z; vL=position; vec3 lp=dent(position,uSz,aP.z,aP.y); vec3 transformed=aP.w<.5?vec3(0.,0.,-1e4):bo+qrot(bq,lp); vW=transformed;').replace('#include <common>', '#include <common>\nuniform vec3 uSz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${NZ}\n${PEEK}\nuniform float uAo; varying vec4 vM; varying vec3 vT; varying vec3 vL; varying vec3 vW; varying float vD;`)
-      .replace('#include <color_fragment>', `if(peek(vW,gl_FragCoord.xy)) discard; vec3 vc=vColor*mix(vec3(1.),vT,vM.z); if(vM.w<-2.5){ if(vD>.5||fract(52.98*fract(dot(floor(gl_FragCoord.xy),vec2(.0671,.00584))))>.3) discard; } else if(vM.w<-1.5){ float a=atan(vL.y-.135,vL.x-.135); float st=sin(a*9.+sin(vL.z*60.)*.6+fb(vL.xz*40.)*3.); vc=mix(vec3(.05,.14,.03),vec3(.22,.38,.10),smoothstep(-.2,.6,st)); } else if(vM.w<-.5){ float l=n3(vL*3.6)*.55+n3(vL*9.)*.45; vc*=.45+1.1*l; if(l<.30) discard; } vc*=.86+.28*n3(vL*7./max(.02,uAo*.4)); vc=mix(vc,vec3(.33,.31,.28),min(.5,vD*.14*n3(vW*3.))); diffuseColor.rgb*=vc;`)
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${NZ}\nuniform float uAo; varying vec4 vM; varying vec3 vT; varying vec3 vL; varying vec3 vW; varying float vD;`)
+      .replace('#include <color_fragment>', `vec3 vc=vColor*mix(vec3(1.),vT,vM.z); if(vM.w<-2.5){ if(vD>.5||fract(52.98*fract(dot(floor(gl_FragCoord.xy),vec2(.0671,.00584))))>.3) discard; } else if(vM.w<-1.5){ float a=atan(vL.y-.135,vL.x-.135); float st=sin(a*9.+sin(vL.z*60.)*.6+fb(vL.xz*40.)*3.); vc=mix(vec3(.05,.14,.03),vec3(.22,.38,.10),smoothstep(-.2,.6,st)); } else if(vM.w<-.5){ float l=n3(vL*3.6)*.55+n3(vL*9.)*.45; vc*=.45+1.1*l; if(l<.30) discard; } vc*=.86+.28*n3(vL*7./max(.02,uAo*.4)); vc=mix(vc,vec3(.33,.31,.28),min(.5,vD*.14*n3(vW*3.))); diffuseColor.rgb*=vc;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=mix(vM.x,1.,min(.6,vD*.2));').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=vM.y;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance=vc*max(0.,vM.w)*(vD>0.?0.:1.);')
       .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse*=mix(.6,1.,smoothstep(0.,1.,vW.z/uAo*2.));'); }; return m;
 }
