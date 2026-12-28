@@ -49,8 +49,26 @@ Thank you to the people behind these.
 
 Tests and the video were made with [Node.js](https://github.com/nodejs/node), [Playwright](https://github.com/microsoft/playwright), [FFmpeg](https://github.com/FFmpeg/FFmpeg), [OpenCV](https://github.com/opencv/opencv), [cairocffi](https://github.com/Kozea/cairocffi) and [fontTools](https://github.com/fonttools/fonttools). The license text is [PolyForm Noncommercial](https://github.com/polyformproject/polyform-licenses).
 
-## Video
+## Videos
+
+**Gyre trailer**
 
 - Music: "Fucking It Up" by Sex Mex. The song belongs to its owners and is not covered by this repository's license.
+
+**Komagon vs. Gorigoma**, a monster film parody made with the Drive showcase
+
+| Source | By | License | Used for |
+| --- | --- | --- | --- |
+| [microsoft/Microsoft-Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) | Microsoft | MIT | The people and most of their movement |
+| [sgossner/VSCO-2-CE](https://github.com/sgossner/VSCO-2-CE) | Versilian Studios | CC0 | Orchestra samples for the score |
+| [VOICEVOX/voicevox_core](https://github.com/VOICEVOX/voicevox_core) | Hiroshiba and the VOICEVOX authors | MIT | Synthetic Japanese speech |
+| [VOICEVOX/voicevox_vvm](https://github.com/VOICEVOX/voicevox_vvm) | VOICEVOX | VOICEVOX terms, credit required | The voices, listed below |
+| [VOICEVOX/onnxruntime-builder](https://github.com/VOICEVOX/onnxruntime-builder) | VOICEVOX | VOICEVOX terms | Runs the voices |
+| [r9y9/open_jtalk](https://github.com/r9y9/open_jtalk) | Nara Institute of Science and Technology and the Open JTalk authors | BSD | Japanese pronunciation dictionary |
+| [Google Fonts](https://github.com/google/fonts) | Their designers | SIL OFL 1.1 | Yuji Boku, Dela Gothic One, Reggae One, RocknRoll One, Zen Antique, Bevan, Libre Franklin and Noto Sans CJK |
+
+- Voices: VOICEVOX:青山龍星, VOICEVOX:玄野武宏, VOICEVOX:ちび式じい, VOICEVOX:四国めたん, VOICEVOX:春日部つむぎ, VOICEVOX:九州そら, VOICEVOX:雨晴はう, VOICEVOX:冥鳴ひまり, VOICEVOX:中国うさぎ, VOICEVOX:白上虎太郎, VOICEVOX:中部つるぎ, VOICEVOX:剣崎雌雄, VOICEVOX:雀松朱司, VOICEVOX:麒ヶ島宗麟, VOICEVOX:波音リツ
+- Style studied from Toho's [1962 trailer](https://www.youtube.com/watch?v=JREeTkwMtXY). Nothing from it is used. The film is a parody, and it isn't connected with Toho, Takara Tomy or any other rights holder.
+- The music and both monsters were made for this film.
 
 Every sound in Gyre itself is computed, with no recordings.
