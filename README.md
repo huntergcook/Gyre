@@ -66,8 +66,6 @@ Steer a top from your garage through a downtown, a castle or a supermarket with 
 - Speed comes out of the spin, and so does every hit. Turn off the hub motor and the launch is all the energy you get.
 - This part is a game-speed model, much coarser than the battles. Densities and safety factors are typical values, not taken from real buildings.
 
-[Komagon vs. Gorigoma](https://huntergcook.github.io/Gyre/video/), a giant monster movie, was made with it.
-
 ### Crazy mode
 
 The same battle with the same physics, staged in much stranger places. It has flashing lights.
@@ -101,6 +99,6 @@ Papers, data, models and software are listed in [SOURCES.md](SOURCES.md).
 
 ## License
 
-[PolyForm Noncommercial 1.0.0](LICENSE.md). Use, change and share the code for anything that isn't commercial, and keep the notice at the top of the license with it. The song and voices in the videos aren't covered.
+[PolyForm Noncommercial 1.0.0](LICENSE.md). Use, change and share the code for anything that isn't commercial, and keep the notice at the top of the license with it. The song in the video isn't covered.
 
 An independent project. Not affiliated with any toy maker.
